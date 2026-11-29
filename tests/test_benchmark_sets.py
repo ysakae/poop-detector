@@ -4,12 +4,16 @@ import json
 from datetime import date
 from typing import ClassVar
 
+import numpy as np
 import pytest
 from support import add_clip, spot_scene
 
-from poop_detector.detection.roi import ROI
+from poop_detector.commands.context import CommandError
+from poop_detector.commands.datasets import load_scene
+from poop_detector.detection.roi import ROI, PolygonROI
 from poop_detector.detection.scene import save_baseline, scene_signature
 from poop_detector.errors import InvalidInputError
+from poop_detector.features.activity_map import ActivityLayout
 from poop_detector.main import main
 from poop_detector.video import benchmark_sets
 from poop_detector.video.benchmark_sets import build, coverage, freeze, parse
@@ -401,3 +405,20 @@ def test_past_tray_registrations_are_found_without_scene_option(two_scenes):
     # 固定した評価セットでは --scene を使わない。
     command = ["video-benchmark", "--dataset", str(frozen), "--judge", "codex:a"]
     assert run(setup, *command, "--judge", "claude:b", "--scene", "x", "--send-images") == 2
+
+
+def test_scene_falls_back_to_the_floor_for_outside_detection(tmp_path):
+    # 監視と同じく、トレー外の範囲を登録していなければサークルの床面で判定する。
+    root = tmp_path / "data"
+    baseline, _ = spot_scene()
+    save_scene(root, baseline, ROI(0.3, 0.3, 0.4, 0.4))
+    with pytest.raises(CommandError, match="床面"):
+        load_scene(root, root, track_tray=False, detect_outside=True)
+    floor = PolygonROI([[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]])
+    ActivityLayout("a" * 32, floor).save(root, np.zeros((200, 200, 3), np.uint8))
+    assert load_scene(root, root, track_tray=False, detect_outside=True).outside_roi == floor
+    # 画角ごとの登録があれば、そちらを優先する。
+    ROI(0, 0, 1, 1).save(root / "outside-roi.json")
+    assert load_scene(root, root, track_tray=False, detect_outside=True).outside_roi == ROI(
+        0, 0, 1, 1
+    )

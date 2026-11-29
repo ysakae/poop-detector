@@ -97,10 +97,15 @@ def load_outside_roi(context: CommandContext) -> AnyROI:
     床面と違う範囲（ベッドや餌皿を外すなど）を見張るときだけ、トレー外の範囲を登録する。
     登録していなければ、行動マップと同じサークルの床面を使う。
     """
-    if context.outside_roi_path.is_file():
-        return ROI.load(context.outside_roi_path)
+    return outside_area(context.outside_roi_path, context.root)
+
+
+def outside_area(path: Path, root: Path) -> AnyROI:
+    """トレー外の範囲を path から読み、なければ root の床面を使う。"""
+    if path.is_file():
+        return ROI.load(path)
     try:
-        return ActivityLayout.load(context.root).roi
+        return ActivityLayout.load(root).roi
     except FileNotFoundError:
         raise CommandError(
             "先に管理 › 範囲の登録でサークルの床面を囲んでください"

@@ -11,7 +11,6 @@ from collections.abc import Iterable, Mapping
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from ..detection.roi import ROI
 from ..detection.scene import SceneFiles, scene_signature
 from ..errors import InvalidInputError
 from ..video import benchmark_sets
@@ -19,7 +18,7 @@ from ..video.benchmark import Scene
 from ..video.benchmark_sets import LABELS, SPLIT_NAMES, Dataset, Problems
 from ..video.clip_storage import protect
 from ..video.clips import CLIP_LABELS, ClipStore
-from .context import CommandContext, CommandError, load_tray_tracker
+from .context import CommandContext, CommandError, load_tray_tracker, outside_area
 
 SCENE_ARCHIVE = "tray-scenes"
 
@@ -76,11 +75,9 @@ def load_scene(folder: Path, root: Path, *, track_tray: bool, detect_outside: bo
     outside_roi = None
     if detect_outside:
         # トレー外の範囲は画面の座標で、トレーの交換では変わらないので、保存先の登録も使う。
+        # どちらにもなければ、監視と同じくサークルの床面を使う。
         path = folder / "outside-roi.json"
-        path = path if path.is_file() else root / "outside-roi.json"
-        if not path.is_file():
-            raise CommandError("先に setup-roi --outside でトレーと周囲の床を囲んでください")
-        outside_roi = ROI.load(path)
+        outside_roi = outside_area(path if path.is_file() else root / "outside-roi.json", root)
     return Scene(roi, tracker, outside_roi)
 
 
