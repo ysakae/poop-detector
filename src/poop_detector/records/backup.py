@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from ..errors import AlreadyRunningError, InvalidInputError
+from ..video.light_video import SUFFIX as LIGHT_SUFFIX
 from .database import LATEST_VERSION, events_database, schema_version
 
 FORMAT = "poop-detector-backup"
@@ -152,7 +153,10 @@ def _sources(root: Path, work: Path, include_clips: bool) -> dict[str, Path]:
     for directory in DIRECTORIES:
         candidates += list((root / directory).rglob("*"))
     if include_clips:
-        candidates += list((root / "clips").glob("*.mp4"))
+        # 外の回線で見る軽い版（video/light_video.py）は元の動画から作り直せるので入れない。
+        candidates += [
+            path for path in (root / "clips").glob("*.mp4") if not path.name.endswith(LIGHT_SUFFIX)
+        ]
     for path in candidates:
         name = path.relative_to(root).as_posix()
         if path.is_file() and not path.is_symlink() and ALLOWED.fullmatch(name):
