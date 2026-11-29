@@ -22,6 +22,7 @@ from ..video.clip_storage import (
     retention_days,
 )
 from ..video.clips import ACTIVITIES, CLIP_LABELS, PENDING_STATUSES, ClipRow, ClipStore
+from ..video.light_video import ensure_light
 from ..video.review import RESUME_WINDOW
 from .assets import VIDEO_CACHE
 from .list_time import by_day, list_time
@@ -561,12 +562,15 @@ def confirmation_info(
     }
 
 
-def stream_video(handler: "Exchange", root: str | Path, clip_id: str) -> None:
-    """動画を Range 要求に対応して返す。"""
+def stream_video(handler: "Exchange", root: str | Path, clip_id: str, light: bool = False) -> None:
+    """動画を Range 要求に対応して返す。light なら軽い版（作れなければ元の動画）を返す。"""
     store = ClipStore(root)
-    path = store.video_path(store.get(clip_id))
+    row = store.get(clip_id)
+    path = store.video_path(row)
     if path is None:
         return handler.respond(404, "動画が見つかりません")
+    if light:
+        path = ensure_light(store, row) or path
     return stream_file(handler, path)
 
 

@@ -638,7 +638,8 @@ def event_image(handler: "Handler", query: Query) -> None:
 
 @get("/clip-video")
 def clip_video(handler: "Handler", query: Query) -> None:
-    stream_video(handler, handler.app.root, first(query, "id"))
+    # light=1 は「通信を節約」のときの軽い版（static/clips.js）。
+    stream_video(handler, handler.app.root, first(query, "id"), first(query, "light") == "1")
 
 
 @get("/clip-thumbnail")

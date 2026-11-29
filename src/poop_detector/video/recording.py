@@ -24,6 +24,7 @@ from ..frames import Frame
 from ..records.events import utcnow
 from .clip_storage import DEFAULT_DISK_MIB, MIB, free_space, over_limit, recording_usage
 from .clips import ClipStore, RequestSource
+from .light_video import ensure_light
 from .thumbnails import ensure_thumbnail
 
 logger = logging.getLogger(__name__)
@@ -466,6 +467,7 @@ class ClipCollector:
                         clip_id, status="ready", path=f"clips/{path.name}", duration=duration
                     )
                     self._thumbnail(clip_id)
+                    self._light(clip_id)
                 except (OSError, ValueError, subprocess.SubprocessError, sqlite3.Error):
                     try:
                         self.store.update(
@@ -492,6 +494,13 @@ class ClipCollector:
             ensure_thumbnail(self.store, self.store.get(clip_id))
         except sqlite3.Error:
             logger.warning("動画のサムネイルを作れませんでした")
+
+    def _light(self, clip_id: str) -> None:
+        """外の回線で見る軽い版を作る。作れなくても録画は成功のままにし、求められたときに作る。"""
+        try:
+            ensure_light(self.store, self.store.get(clip_id))
+        except sqlite3.Error:
+            logger.warning("動画の軽い版を作れませんでした")
 
     def drain(self) -> None:
         self.queue.join()
