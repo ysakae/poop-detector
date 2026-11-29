@@ -4,9 +4,11 @@
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-11-29
+
 ### 追加
 
-- 動画と確認待ちの画面に「通信を節約」を追加。押すと、縮めて圧縮を強めた軽い版の動画（元の約1/10の大きさ）を再生し、モバイル回線でも待たずに見られる。選んだ状態はホームのライブ映像と共通で端末ごとに覚える
+- 動画と確認待ちの画面に「通信を節約」を追加。押すと、縮めて圧縮を強めた軽い版の動画（元の約1/10の大きさ）を再生し、モバイル回線でも待たずに見られる。選んだ状態はホームのライブ映像と共通で端末ごとに覚える（#352）
 
 ## [1.4.1] - 2026-11-29
 
@@ -170,7 +172,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.4.1...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/ysakae/poop-detector/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/ysakae/poop-detector/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/ysakae/poop-detector/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/ysakae/poop-detector/compare/v1.2.1...v1.3.0
