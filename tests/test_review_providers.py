@@ -142,7 +142,10 @@ def test_antigravity_cli_exchanges_acp_messages(
         "assert data_dir.is_dir() and data_dir.parent == Path.cwd().parent\n"
         "assert data_dir != Path.cwd() and data_dir != Path.home() / '.gemini'\n"
         "assert data_dir.parent.parent.name == f'poop-detector-agy-{os.getuid()}'\n"
-        "assert not any(data_dir.iterdir())\n"
+        "token = data_dir / 'antigravity-cli' / 'antigravity-oauth-token'\n"
+        "assert token.is_symlink() and token.read_text() == 'login'\n"
+        "assert token.resolve() == Path.home() / '.gemini/antigravity-cli/antigravity-oauth-token'\n"
+        "assert [p.name for p in data_dir.rglob('*')] == ['antigravity-cli', token.name]\n"
         "assert 'GEMINI_API_KEY' not in os.environ and 'POOP_RTSP_URL' not in os.environ\n"
         "assert not (Path.cwd() / 'frames.jpg').exists()\n"
         "def send(**message):\n"
@@ -210,6 +213,11 @@ def test_antigravity_cli_exchanges_acp_messages(
     monkeypatch.setattr("shutil.which", lambda _: str(executable))
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
     monkeypatch.setattr("poop_detector.video.providers.JUDGE_TIMEOUT", 1)
+    # agy 1.5.20 以降は、--gemini-dir の下のログイン情報だけを読む。
+    login = tmp_path / "home" / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
+    login.parent.mkdir(parents=True)
+    login.write_text("login")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("GEMINI_API_KEY", "private-key")
     monkeypatch.setenv("POOP_RTSP_URL", "private-url")
     (tmp_path / "frames.jpg").write_bytes(b"frames")
@@ -405,3 +413,13 @@ def test_antigravity_does_not_support_lookup():
 
 def test_stale_seconds_covers_lookup_timeout():
     assert LOOKUP_TIMEOUT * 2 == jobs.STALE_SECONDS
+
+
+def test_antigravity_workspace_shares_only_an_existing_login(tmp_path, monkeypatch):
+    from poop_detector.video.agy_workspace import share_login
+
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    data = tmp_path / "gemini"
+    data.mkdir()
+    share_login(data)
+    assert not any(data.iterdir())

@@ -13,7 +13,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from .agy_workspace import antigravity_workspace
+from .agy_workspace import antigravity_workspace, share_login
 from .codex_cli import JUDGE_TIMEOUT, LOOKUP_TIMEOUT, CodexCliJudge
 from .gemini_api import GeminiApiJudge
 from .judge_failures import JudgeCallError, mentions_rate_limit, rate_limited
@@ -360,6 +360,7 @@ class AntigravityJudge:
             data = root / "gemini"
             workspace.mkdir()
             data.mkdir()
+            share_login(data)
             cwd = str(workspace)
             process = await asyncio.create_subprocess_exec(
                 executable,
