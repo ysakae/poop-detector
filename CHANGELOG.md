@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-11-30
+
+### 変更
+
+- 鳴き声の分類の任意の依存（`audio-model`）で、ai-edge-litert 2.4 を使えるようにした。あわせて OpenCV 5.1・PyYAML 6.0.4 で動くことを確かめ、ロックファイルの版を上げた（#359）
+
 ## [1.5.1] - 2026-11-30
 
 ### 変更
@@ -183,7 +189,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.5.2...HEAD
+[1.5.2]: https://github.com/ysakae/poop-detector/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/ysakae/poop-detector/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/ysakae/poop-detector/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/ysakae/poop-detector/compare/v1.4.0...v1.4.1
