@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-11-30
+
+### 追加
+
+- 判定の前のふるい分けで、動画ごとに所要時間と犬検出の推論の回数を `clip_screenings` に残すようにした（`elapsed_seconds`・`predictions`）。`-v` を付けなくても、ふるい分けの負荷を SQL で集計できる。この版より前の記録では空になる（#364）
+
+### 変更
+
+- データベースのスキーマの版を47に上げた。この版で一度開いたデータベースは、1.5 系では「新しい版で作られています」と断られる。GUI の更新機能などで前の版に戻すときは、更新前に作ったバックアップを `restore` で戻すこと
+
 ## [1.5.3] - 2026-11-30
 
 ### 変更
@@ -195,7 +205,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.5.3...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/ysakae/poop-detector/compare/v1.5.3...v1.6.0
 [1.5.3]: https://github.com/ysakae/poop-detector/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/ysakae/poop-detector/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/ysakae/poop-detector/compare/v1.5.0...v1.5.1
