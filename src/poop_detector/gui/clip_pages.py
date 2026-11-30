@@ -27,6 +27,7 @@ from ..video.light_video import ensure_light
 from ..video.review import RESUME_WINDOW
 from .assets import VIDEO_CACHE
 from .list_time import by_day, list_time
+from .paging import clamp_page, pager
 from .review_queue import ReviewItem, review_bar, review_revision
 from .templating import render_template
 
@@ -364,10 +365,8 @@ def clip_view(store: ClipStore, query: Mapping[str, list[str]]) -> ClipView:
     if position is not None:
         number = position // CLIPS_PER_PAGE + 1
     else:
-        requested = query.get("page", [""])[0]
-        number = int(requested) if requested.isdecimal() else 1
-    pages = max(1, -(-counts[mode] // CLIPS_PER_PAGE))
-    number = min(max(1, number), pages)
+        number = clamp_page(query.get("page", [""])[0], counts[mode], CLIPS_PER_PAGE)
+    number = clamp_page(number, counts[mode], CLIPS_PER_PAGE)
     shown = store.listing(where, CLIPS_PER_PAGE, (number - 1) * CLIPS_PER_PAGE)
     return ClipView(mode, number, shown, counts, selected)
 
@@ -493,21 +492,12 @@ def render_clips(
 
 
 def list_pager(mode: str, number: int, total: int) -> dict[str, Any] | None:
-    """ページ送り。1ページに収まるときは出さない。"""
-    if total <= CLIPS_PER_PAGE:
-        return None
+    """動画の一覧のページ送り。1ページに収まるときは出さない。"""
 
     def url(page: int) -> str:
         return clips_url(mode, **({"page": str(page)} if page > 1 else {}))
 
-    start = (number - 1) * CLIPS_PER_PAGE
-    return {
-        "first": start + 1,
-        "last": min(start + CLIPS_PER_PAGE, total),
-        "total": total,
-        "prev": url(number - 1) if number > 1 else None,
-        "next": url(number + 1) if start + CLIPS_PER_PAGE < total else None,
-    }
+    return pager(number, total, CLIPS_PER_PAGE, url)
 
 
 def capacity_info(root: Path, disk_mb: float) -> dict[str, Any]:
