@@ -5,12 +5,17 @@
 軌跡の特徴量を残す。監視中の判定順の試行や、人のラベルとの比較に使う。
 """
 
-from collections.abc import Callable, Iterable, Sequence
+import logging
+import time
+from collections.abc import Callable, Generator, Iterable, Sequence
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..detection.roi import AnyROI
+import cv2
+
+from ..detection.roi import AnyROI, outline
 from ..features.dog import ScoredBox, overlaps_roi
 from ..features.tray_tracking import TrayTracker
 from ..frames import Frame, Shape
@@ -31,18 +36,33 @@ if TYPE_CHECKING:
 SCREENING_VERSION = 1
 # 指標を求めるときの検出のしきい値。かがんだ犬の確信度（0.2〜0.4。#127）まで拾う。
 WEAK_CONFIDENCE = 0.2
+# 粗く調べる間隔。1/3秒ごとのコマのうち、このコマ数おき（1秒ごと）に推論する。
+# トレー付近に犬が見つかったコマの前後このコマ数未満は、1/3秒ごとに調べ直す（#361）。
+COARSE_STEP = 3
+# 細かく調べ直すきっかけにする、トレーからの近さ。枠の中心とトレーの縁の距離を、犬の大きさ
+# （枠の面積の平方根）を単位に測る。軌跡に使う犬の範囲（circling._single_dog_position）と同じ。
+# サークルが狭いとトレーの周りがすぐ全域になるので、指標に使う範囲より広げない。
+NEAR_TRAY_SIZES = 0.25
+
+logger = logging.getLogger(__name__)
 
 ScoredPredict = Callable[[Frame], list[ScoredBox]]
 # 1/3秒ごとの観測。位置合わせに失敗したコマは None。
 Observation = tuple[float, Sequence[ScoredBox] | None]
+# 1/3秒ごとの (時刻, コマ) を先頭から読む。読み直せるよう、呼ぶたびに新しく読み始める。
+Frames = Callable[[], Generator[tuple[float, Frame | None], None, None]]
 
 __all__ = [
+    "COARSE_STEP",
+    "NEAR_TRAY_SIZES",
     "SAMPLE_SECONDS",
     "SCREENING_VERSION",
     "WEAK_CONFIDENCE",
     "ClipScreener",
     "Screening",
+    "near_tray",
     "screen_clip",
+    "staged_observations",
 ]
 
 
@@ -118,6 +138,95 @@ def summarize(
     )
 
 
+def near_tray(boxes: Sequence[ScoredBox], roi: AnyROI, shape: Shape) -> bool:
+    """トレーに重なるか、トレーの縁から犬の大きさ NEAR_TRAY_SIZES 以内に犬がいる。
+
+    summarize が指標に使う枠（トレーに重なる枠と、軌跡に使うトレー付近の枠）は、どれも当てはまる。
+    """
+    if not boxes:
+        return False
+    boundary = outline(roi, shape)
+    for scored in boxes:
+        x1, y1, x2, y2 = scored.box
+        size = ((x2 - x1) * (y2 - y1)) ** 0.5
+        center = ((x1 + x2) / 2, (y1 + y2) / 2)
+        if cv2.pointPolygonTest(boundary, center, True) >= -NEAR_TRAY_SIZES * size:
+            return True
+        if overlaps_roi(scored.box, roi, shape):
+            return True
+    return False
+
+
+def staged_observations(
+    frames: Frames,
+    predict: ScoredPredict,
+    found: Callable[[Sequence[ScoredBox], Shape], bool],
+) -> list[Observation]:
+    """1/3秒ごとのコマを段階的に推論し、すべてのコマを調べたときと同じ形の観測を返す。
+
+    まず COARSE_STEP コマおき（1秒ごと）に推論し、found（トレー付近の犬）が当てはまったコマの
+    前後 COARSE_STEP 未満のコマも推論する。当てはまればさらに前後へ広げるので、当てはまるコマを
+    間が COARSE_STEP 未満のものでつないだ塊は、1コマでも粗い間隔のコマを含めば丸ごと調べる。
+    推論しなかったコマは犬なしとする。found が summarize の使う枠をすべて含むなら、
+    どの塊も粗い間隔のコマを含むとき、指標はすべてのコマを調べたときと同じになる。
+    手前へ広げるときは直前の COARSE_STEP - 1 コマだけを手元に持ち、それより前は読み直して調べる。
+    """
+    results: dict[int, Sequence[ScoredBox]] = {}
+    stamps: list[float] = []
+    aligned: list[bool] = []
+    # 推論したか、位置合わせに失敗して推論できないと分かったコマ。
+    visited: set[int] = set()
+    wanted: set[int] = set()
+    first = True
+    while first or wanted:
+        targets, wanted = wanted, set()
+        last = max(targets, default=-1)
+        # 直近の、まだ推論していないコマ。手前へ広げるときに読み直さずに使う。
+        recent: dict[int, Frame] = {}
+        until = -1  # 犬が見つかったコマの後ろ側を、このコマまで調べる
+        with closing(frames()) as source:
+            for index, (stamp, frame) in enumerate(source):
+                if first:
+                    stamps.append(stamp)
+                    aligned.append(frame is not None)
+                elif index > last and index > until:
+                    break
+                for old in [key for key in recent if key <= index - COARSE_STEP]:
+                    del recent[old]
+                if index in visited:
+                    continue
+                due = index in targets or index <= until or (first and index % COARSE_STEP == 0)
+                if not due:
+                    if frame is not None:
+                        recent[index] = frame
+                    continue
+                queue: list[tuple[int, Frame | None]] = [(index, frame)]
+                queued = {index}
+                while queue:
+                    position, image = queue.pop()
+                    visited.add(position)
+                    # 位置合わせに失敗したコマは犬がトレーを隠したのかもしれないので、
+                    # 犬が見つかったコマと同じく前後を調べる手がかりにする。
+                    if image is not None:
+                        results[position] = predict(image)
+                        if not found(results[position], image.shape):
+                            continue
+                    until = max(until, position + COARSE_STEP - 1)
+                    for before in range(max(0, position - COARSE_STEP + 1), position):
+                        if before in visited or before in queued:
+                            continue
+                        if not aligned[before] or before in recent:
+                            queue.append((before, recent.pop(before, None)))
+                            queued.add(before)
+                        else:
+                            wanted.add(before)
+        first = False
+    return [
+        (stamp, results.get(index, []) if aligned[index] else None)
+        for index, stamp in enumerate(stamps)
+    ]
+
+
 def screen_clip(
     path: str | Path,
     predict: ScoredPredict,
@@ -126,17 +235,64 @@ def screen_clip(
     *,
     tray_tracker: TrayTracker | None = None,
 ) -> Screening:
-    """動画を1/3秒ごとに調べて指標を求める。predict は WEAK_CONFIDENCE 以上の枠を返すこと。"""
-    observations: list[Observation] = []
-    # 位置合わせに失敗したコマには枠がないので、形は枠のあるコマのものだけを使う。
+    """動画を1/3秒ごとに調べて指標を求める。predict は WEAK_CONFIDENCE 以上の枠を返すこと。
+
+    位置合わせはすべてのコマで行い、推論は staged_observations の段階的な調べ方で絞る。
+    所要時間と内訳は debug ログに出す。
+    """
+    spent = {"取り出し": 0.0, "位置合わせ": 0.0, "推論": 0.0}
+    passes = predicted = 0
+    # 位置合わせに失敗したコマには枠がないので、形は位置合わせできたコマのものを使う。
     shape: Shape = (1, 1, 3)
-    for stamp, frame in sampled_frames(path, tray_tracker=tray_tracker):
-        if frame is None:
-            observations.append((stamp, None))
-            continue
-        shape = frame.shape
-        observations.append((stamp, predict(frame)))
-    return summarize(observations, roi, shape, confidence)
+
+    def frames() -> Generator[tuple[float, Frame | None], None, None]:
+        nonlocal passes, shape
+        passes += 1
+        with closing(sampled_frames(path)) as source:
+            while True:
+                started = time.perf_counter()
+                item = next(source, None)
+                decoded = time.perf_counter()
+                spent["取り出し"] += decoded - started
+                if item is None:
+                    return
+                stamp, frame = item
+                if tray_tracker is not None and frame is not None:
+                    frame = tray_tracker.align(frame)
+                    spent["位置合わせ"] += time.perf_counter() - decoded
+                if frame is not None:
+                    shape = frame.shape
+                yield stamp, frame
+
+    def timed(frame: Frame) -> list[ScoredBox]:
+        nonlocal predicted
+        predicted += 1
+        started = time.perf_counter()
+        try:
+            return predict(frame)
+        finally:
+            spent["推論"] += time.perf_counter() - started
+
+    started = time.perf_counter()
+    observations = staged_observations(
+        frames, timed, lambda boxes, frame_shape: near_tray(boxes, roi, frame_shape)
+    )
+    summarized = time.perf_counter()
+    result = summarize(observations, roi, shape, confidence)
+    finished = time.perf_counter()
+    logger.debug(
+        "ふるい分け %.1f秒（コマ %d、推論 %d回、読み込み %d回／"
+        "取り出し %.2f秒、位置合わせ %.2f秒、推論 %.2f秒、集計 %.2f秒）",
+        finished - started,
+        result.sampled,
+        predicted,
+        passes,
+        spent["取り出し"],
+        spent["位置合わせ"],
+        spent["推論"],
+        finished - summarized,
+    )
+    return result
 
 
 class ClipScreener:
