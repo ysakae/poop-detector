@@ -203,8 +203,9 @@ def _changed(
     scene: _Scene, background: NDArray[np.float32], current: NDArray[np.float32]
 ) -> NDArray[np.bool_]:
     difference = np.abs(current - background)
+    # np.max(axis=2) は長さ2の軸の集約が遅い（約40倍）ので、2枚の大きいほうを直接求める。
     changed = (difference[:, :, 0] > GRAY_THRESHOLD) | (
-        np.max(difference[:, :, 1:], axis=2) > COLOR_THRESHOLD
+        np.maximum(difference[:, :, 1], difference[:, :, 2]) > COLOR_THRESHOLD
     )
     changed &= scene.region
     opened = cv2.morphologyEx(changed.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))

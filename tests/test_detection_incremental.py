@@ -125,3 +125,27 @@ def test_moving_candidate_does_not_accumulate_verification(tmp_path):
     _, first, second = scenes()
     run_frames(tmp_path, [first, second] * 6)
     assert Store(tmp_path).list() == []
+
+
+def test_analyze_converts_each_frame_once(monkeypatch):
+    # 1フレームの判定で、同じ画像の明るさ・色を何度も求め直さない（監視の負荷の大半だった）。
+    from poop_detector.detection.difference import Detector, IncrementalDetector
+
+    clean, first, second = scenes()
+    detector = IncrementalDetector(clean)
+    detector.accept(first)
+    calls = {"gray": 0, "color": 0}
+    gray, color = Detector.gray, Detector.color
+
+    def counting_gray(frame):
+        calls["gray"] += 1
+        return gray(frame)
+
+    def counting_color(frame):
+        calls["color"] += 1
+        return color(frame)
+
+    monkeypatch.setattr(Detector, "gray", staticmethod(counting_gray))
+    monkeypatch.setattr(Detector, "color", staticmethod(counting_color))
+    assert detector.analyze(second).kind == "candidate"
+    assert calls == {"gray": 1, "color": 1}
