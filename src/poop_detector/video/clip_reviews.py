@@ -116,15 +116,14 @@ class AssessmentStore:
             order = f"{PRIORITY_ORDER}, c.requested_at ASC"
         if since is not None and short_screened_since is not None:
             from ..experimental.screening import SCREENING_VERSION
+            from .clip_screenings import SHORT_VISIT_CLIP, SHORT_VISIT_SCREENING
 
-            short = """c.source IN ('dog_enter','dog_exit','dog_visit') AND c.interrupted=0
+            # 埋め込むのは clip_screenings の固定の文字列だけで、値はプレースホルダーで渡す。
+            short = f"""{SHORT_VISIT_CLIP}
                 AND EXISTS (
                     SELECT 1 FROM clip_screenings s WHERE s.clip_id=c.id
-                        AND s.version=? AND s.screened_at>?
-                        AND s.weak_tray_seconds>0 AND s.weak_tray_seconds<5-0.000001
-                        AND s.weak_tray_frames<=3 AND s.sampled>s.unaligned
-                        AND 10*s.unaligned<=s.sampled
-                )"""
+                        AND {SHORT_VISIT_SCREENING} AND s.screened_at>?
+                )"""  # noqa: S608
             order = f"{PRIORITY_ORDER}, ({short}), c.requested_at ASC"
             params.extend([SCREENING_VERSION, short_screened_since])
         # 条件はこの関数内の固定の文字列だけで組み立て、値はすべてプレースホルダーで渡す。

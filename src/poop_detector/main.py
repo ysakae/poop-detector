@@ -272,6 +272,14 @@ def _review_commands(commands: CommandGroup) -> None:
     screening_mode.add_argument(
         "--evaluate-endpoint", help="固定した評価セットの JSON で前後差分のしきい値を比較"
     )
+    screening_mode.add_argument(
+        "--report",
+        action="store_true",
+        help="記録済みの指標から、日ごとの所要時間・推論の回数・短い出入りの本数を表示",
+    )
+    screening.add_argument(
+        "--days", type=int, default=14, help="--report で集計する日数（1〜365日、既定14日）"
+    )
     screening.add_argument("--track-tray", action="store_true", help="動画内でトレーの位置に追従")
     compare = commands.add(
         "circling-compare",

@@ -353,3 +353,104 @@ def test_frames_that_fail_tray_alignment_are_not_sent_to_the_detector(tmp_path):
     result = screen_clip(path, predict, ROI(0, 0, 1, 1), 0.4, tray_tracker=Tracker())
     assert result.unaligned == result.sampled > 0
     assert (result.tray_frames, result.weak_tray_seconds) == (0, 0)
+
+
+def _screened(clips, source, screening, at, *, cost=None, interrupted=0):
+    """ふるい分け済みの動画を1本登録し、求めた時刻を at にする。"""
+    clip_id = clips.request()
+    clips.update(
+        clip_id,
+        status="ready",
+        path=f"clips/{clip_id}.mp4",
+        source=source,
+        interrupted=interrupted,
+    )
+    assert clips.screenings.save(clip_id, screening, cost=cost)
+    with clips.store.connect() as db:
+        db.execute(
+            "UPDATE clip_screenings SET screened_at=? WHERE clip_id=?", (at.isoformat(), clip_id)
+        )
+    return clip_id
+
+
+SHORT = Screening(200, 4, 3, 1.0, 3.0, 10, 5, 0.0, 0.0, 0.0)
+LONG = Screening(300, 40, 2, 9.0, 12.0, 0, 30, 1.0, 2.0, 3.0)
+
+
+def test_daily_report_sums_cost_and_short_visits_by_local_day(tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    from poop_detector.experimental.screening import ScreeningCost
+
+    clips = ClipStore(tmp_path)
+    jst = timezone(timedelta(hours=9))
+    # 日本時間の 11月30日 23:30 と 12月1日 00:30。UTC ではどちらも 11月30日。
+    late = datetime(2026, 11, 30, 23, 30, tzinfo=jst)
+    early = datetime(2026, 12, 1, 0, 30, tzinfo=jst)
+    _screened(clips, "dog_visit", SHORT, late, cost=ScreeningCost(10.0, 80))
+    _screened(clips, "dog_exit", LONG, late, cost=ScreeningCost(30.0, 220))
+    # 所要時間を記録する前の行。本数には数えるが、平均には入れない。
+    _screened(clips, "dog_enter", SHORT, late)
+    # 短い出入りの条件は、後回しと同じく犬の出入りの、中断していない動画だけ。
+    _screened(clips, "detected", SHORT, early, cost=ScreeningCost(5.0, 70))
+    _screened(clips, "dog_visit", SHORT, early, cost=ScreeningCost(7.0, 90), interrupted=1)
+    _screened(clips, "dog_visit", SHORT, early - timedelta(days=30))
+
+    days = clips.screenings.daily(datetime(2026, 11, 29, tzinfo=jst))
+
+    assert [day.day.isoformat() for day in days] == ["2026-11-30", "2026-12-01"]
+    first, second = days
+    assert (first.clips, first.measured, first.short_visits) == (3, 2, 2)
+    assert first.seconds == pytest.approx(20.0)
+    assert first.predictions == pytest.approx(150.0)
+    # 推論の割合は、記録のある行の推論の合計を、調べたコマの合計で割る。
+    assert first.ratio == pytest.approx(300 / 500)
+    assert (second.clips, second.measured, second.short_visits) == (2, 2, 0)
+
+
+def test_daily_report_leaves_averages_empty_without_measurements(tmp_path):
+    from datetime import UTC, datetime, timedelta
+
+    clips = ClipStore(tmp_path)
+    now = datetime.now(UTC)
+    _screened(clips, "dog_visit", SHORT, now)
+    (day,) = clips.screenings.daily(now - timedelta(days=1))
+    assert (day.clips, day.measured) == (1, 0)
+    assert (day.seconds, day.predictions, day.ratio) == (None, None, None)
+
+
+def test_cli_reports_screening_cost_per_day(tmp_path, monkeypatch, capsys):
+    from datetime import UTC, datetime
+
+    from poop_detector.experimental.screening import ScreeningCost
+
+    monkeypatch.chdir(tmp_path)
+    root = tmp_path / "data"
+    clips = ClipStore(root)
+    now = datetime.now(UTC)
+    _screened(clips, "dog_visit", SHORT, now, cost=ScreeningCost(12.5, 80))
+    config = tmp_path / "config.yaml"
+    config.write_text(f"data_dir: {root}\n")
+
+    assert main(["--config", str(config), "video-screening", "--report", "--days", "3"]) == 0
+
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert lines[0].split("\t") == [
+        "日付",
+        "本数",
+        "時間の記録あり",
+        "平均の所要時間（秒）",
+        "平均の推論の回数",
+        "推論したコマの割合",
+        "短い出入りの条件",
+    ]
+    assert lines[1].split("\t")[1:] == ["1", "1", "12.5", "80.0", "40%", "1"]
+
+
+@pytest.mark.parametrize("days", ["0", "366"])
+def test_cli_report_rejects_out_of_range_days(tmp_path, monkeypatch, days, capsys):
+    monkeypatch.chdir(tmp_path)
+    config = tmp_path / "config.yaml"
+    config.write_text(f"data_dir: {tmp_path / 'data'}\n")
+    assert main(["--config", str(config), "video-screening", "--report", "--days", days]) == 2
+    assert "1〜365" in capsys.readouterr().err
