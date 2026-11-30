@@ -2,6 +2,7 @@
 
 import argparse
 import logging
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -9,6 +10,7 @@ import cv2
 
 from ..config import Config
 from ..detection.scene import scene_signature
+from ..errors import InvalidInputError
 from .context import (
     CommandContext,
     CommandError,
@@ -123,6 +125,9 @@ def video_screening(args: argparse.Namespace, context: CommandContext) -> int:
     if args.evaluate_endpoint is not None:
         evaluate_endpoint(Path(args.evaluate_endpoint), context)
         return 0
+    if args.report:
+        report_screenings(args.days, context)
+        return 0
 
     check_limit(args.limit)
     folders = scene_folders(context.root, [])
@@ -165,6 +170,37 @@ def video_screening(args: argparse.Namespace, context: CommandContext) -> int:
                 flush=True,
             )
     return 2 if failed else 0
+
+
+def report_screenings(days: int, context: CommandContext) -> None:
+    """ふるい分けの負荷と短い出入りの本数を、直近 days 日の日ごとにタブ区切りで表示する（#361）。"""
+    from ..timezones import local_now
+    from ..video.clips import ClipStore
+
+    if not 1 <= days <= 365:
+        raise InvalidInputError("--days は1〜365で指定してください")
+    since = local_now().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(
+        days=days - 1
+    )
+
+    def number(value: float | None, pattern: str) -> str:
+        return "-" if value is None else format(value, pattern)
+
+    print(
+        "日付\t本数\t時間の記録あり\t平均の所要時間（秒）\t平均の推論の回数"
+        "\t推論したコマの割合\t短い出入りの条件"
+    )
+    for day in ClipStore(context.root).screenings.daily(since):
+        print(
+            day.day.isoformat(),
+            day.clips,
+            day.measured,
+            number(day.seconds, ".1f"),
+            number(day.predictions, ".1f"),
+            number(day.ratio, ".0%"),
+            day.short_visits,
+            sep="\t",
+        )
 
 
 def evaluate_endpoint(path: Path, context: CommandContext) -> None:

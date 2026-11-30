@@ -2,11 +2,12 @@
 
 import json
 from collections.abc import Collection
-from dataclasses import asdict
-from datetime import UTC, datetime
+from dataclasses import asdict, dataclass
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any, cast
 
 from ..records.database import Database
+from ..timezones import to_local
 
 if TYPE_CHECKING:
     from ..experimental.screening import Screening, ScreeningCost
@@ -27,6 +28,28 @@ COLUMNS = (
 )
 # 指標を求めた所要時間（秒）と犬検出の推論の回数（版47）。それより前の記録は空。
 COST_COLUMNS = ("elapsed_seconds", "predictions")
+
+# 短い出入りとして判定を後回しにする条件（#152）。c は clips、s は clip_screenings の別名。
+# 後回し（clip_reviews.AssessmentStore.pending）と集計（ScreeningStore.daily）で共有する。
+# s.version は SCREENING_VERSION と比べること。
+SHORT_VISIT_CLIP = "c.source IN ('dog_enter','dog_exit','dog_visit') AND c.interrupted=0"
+SHORT_VISIT_SCREENING = """s.version=?
+    AND s.weak_tray_seconds>0 AND s.weak_tray_seconds<5-0.000001
+    AND s.weak_tray_frames<=3 AND s.sampled>s.unaligned
+    AND 10*s.unaligned<=s.sampled"""
+
+
+@dataclass(frozen=True)
+class ScreeningDay:
+    """ふるい分けの1日分の集計。平均と割合は、所要時間を記録した行だけで求める（なければ None）。"""
+
+    day: date  # ローカル時刻の日付
+    clips: int  # ふるい分けた動画の本数
+    measured: int  # そのうち所要時間と推論の回数を記録した本数
+    seconds: float | None  # 1本あたりの平均の所要時間
+    predictions: float | None  # 1本あたりの平均の推論の回数
+    ratio: float | None  # 推論の回数の合計を、調べたコマ（sampled）の合計で割った値
+    short_visits: int  # 短い出入りとして後回しにする条件に当てはまった本数
 
 
 class ScreeningStore:
@@ -70,6 +93,46 @@ class ScreeningStore:
                 ),
             )
             return cursor.rowcount == 1
+
+    def daily(self, since: datetime) -> list[ScreeningDay]:
+        """since より後に求めた指標を、ローカル時刻の日ごとに集計する（古い日から）。
+
+        短い出入りの本数は、後回しと同じ条件に当てはまった本数（実際に後回しにしたかは残らない）。
+        """
+        from ..experimental.screening import SCREENING_VERSION
+
+        with self.connect() as db:
+            # 条件はこのモジュールの固定の文字列だけで組み立て、値はプレースホルダーで渡す。
+            rows = db.execute(
+                f"""SELECT s.screened_at, s.sampled, s.elapsed_seconds, s.predictions,
+                    ({SHORT_VISIT_CLIP} AND {SHORT_VISIT_SCREENING}) AS short
+                FROM clip_screenings s JOIN clips c ON c.id=s.clip_id
+                WHERE s.screened_at>? ORDER BY s.screened_at""",  # noqa: S608
+                (SCREENING_VERSION, since.astimezone(UTC).isoformat()),
+            ).fetchall()
+        groups: dict[date, list[Any]] = {}
+        for row in rows:
+            groups.setdefault(to_local(row["screened_at"]).date(), []).append(row)
+        days = []
+        for day, group in groups.items():
+            measured = [row for row in group if row["elapsed_seconds"] is not None]
+            count = len(measured)
+            sampled = sum(row["sampled"] for row in measured)
+            predicted = sum(row["predictions"] for row in measured)
+            days.append(
+                ScreeningDay(
+                    day=day,
+                    clips=len(group),
+                    measured=count,
+                    seconds=sum(row["elapsed_seconds"] for row in measured) / count
+                    if count
+                    else None,
+                    predictions=predicted / count if count else None,
+                    ratio=predicted / sampled if sampled else None,
+                    short_visits=sum(bool(row["short"]) for row in group),
+                )
+            )
+        return days
 
     def get(self, clip_id: str) -> dict[str, Any] | None:
         with self.connect() as db:
