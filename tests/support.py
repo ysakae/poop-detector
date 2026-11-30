@@ -5,6 +5,7 @@
 
 import http.client
 import re
+import subprocess
 from urllib.parse import urlencode
 from uuid import uuid4
 
@@ -132,6 +133,39 @@ def write_video(path, frame, count=10):
     for _ in range(count):
         writer.write(frame)
     writer.release()
+
+
+def synthetic_frame(index, width=1280, height=720):
+    """コマごとに模様の位置と明るさが変わる人工の映像。コマを取り違えると画素が合わない。"""
+    ramp = np.arange(max(width, height) + 256, dtype=np.uint8)
+    frame = np.empty((height, width, 3), np.uint8)
+    frame[..., 0] = ramp[3 * index % 256 :][:width]
+    frame[..., 1] = ramp[2 * index % 256 :][:height, None]
+    frame[..., 2] = 60 + index % 120
+    left = (index * 17) % (width - 120)
+    cv2.rectangle(frame, (left, 300), (left + 120, 420), (255, 255, 255), -1)
+    cv2.putText(frame, str(index), (40, 120), cv2.FONT_HERSHEY_SIMPLEX, 3, (0, 0, 0), 6)
+    return frame
+
+
+def write_h264_video(
+    path, count, *, fps=5, keyint=250, width=1280, height=720, make=synthetic_frame
+):
+    """録画と同じく libx264 の既定のキーフレーム間隔（250コマ）で人工の動画を書き出す。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    command = [
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+        "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{width}x{height}", "-r", str(fps),
+        "-i", "-",
+        "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+        "-x264-params", f"keyint={keyint}", str(path),
+    ]  # fmt: skip
+    with subprocess.Popen(command, stdin=subprocess.PIPE) as process:
+        assert process.stdin is not None
+        for index in range(count):
+            process.stdin.write(make(index, width, height).tobytes())
+        process.stdin.close()
+        assert process.wait() == 0
 
 
 def add_clip(

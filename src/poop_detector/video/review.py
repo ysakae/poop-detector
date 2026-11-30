@@ -10,9 +10,10 @@ import sqlite3
 import subprocess
 import tempfile
 import threading
+import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import TracebackType
@@ -400,6 +401,55 @@ def _save_sheet_pages(
     return tuple(names)
 
 
+@dataclass
+class _SheetTiming:
+    """シートづくりの内訳の所要時間（秒）。debug ログで改善の前後を比べるために測る。"""
+
+    started: float = field(default_factory=time.perf_counter)
+    read: float = 0.0
+    align: float = 0.0
+    tile: float = 0.0
+    finish: float = 0.0
+    decoded: int = 0
+
+    def log(self, tiles: int) -> None:
+        logger.debug(
+            "シートを作りました: 全体=%.0fms 取り出し=%.0fms（復号%dコマ） 位置合わせ=%.0fms"
+            " タイル化=%.0fms 保存と差分=%.0fms コマ=%d",
+            (time.perf_counter() - self.started) * 1000,
+            self.read * 1000,
+            self.decoded,
+            self.align * 1000,
+            self.tile * 1000,
+            self.finish * 1000,
+            tiles,
+        )
+
+
+def _frames_at(
+    capture: cv2.VideoCapture, indices: Sequence[int], timing: _SheetTiming
+) -> Iterator[tuple[int, Frame]]:
+    """番号の小さい順に並んだコマを、先頭から1回の復号で取り出す。
+
+    録画はキーフレームの間隔が長い（libx264 の既定で250コマ）。コマごとにシークすると、
+    そのたびにキーフレームから復号し直すので、要らないコマは grab で読み飛ばし、
+    使うコマだけ retrieve で画像にする。
+    """
+    position = 0
+    for index in indices:
+        began = time.perf_counter()
+        while position <= index:
+            if not capture.grab():
+                raise ValueError("動画の一部を読み込めません")
+            position += 1
+            timing.decoded += 1
+        ok, frame = capture.retrieve()
+        if not ok:
+            raise ValueError("動画の一部を読み込めません")
+        timing.read += time.perf_counter() - began
+        yield index, frame
+
+
 def write_sheets(
     path: Path,
     destination: Path,
@@ -412,6 +462,7 @@ def write_sheets(
     sheet: SheetOptions = DEFAULT_SHEET,
 ) -> Sheets:
     """シートを保存し、各コマの秒数とトレー内の前後の差分の指標を返す。"""
+    timing = _SheetTiming()
     capture = cv2.VideoCapture(str(path))
     tiles: list[Frame] = []
     timestamps: list[float] = []
@@ -434,15 +485,16 @@ def write_sheets(
             sheet.max_frames * pages,
             max(2, math.ceil(duration / FRAME_INTERVAL) + 1),
         )
-        for index in np.linspace(0, frame_count - 1, count, dtype=int):
-            capture.set(cv2.CAP_PROP_POS_FRAMES, int(index))
-            ok, frame = capture.read()
-            if not ok:
-                raise ValueError("動画の一部を読み込めません")
+        indices = [int(index) for index in np.linspace(0, frame_count - 1, count, dtype=int)]
+        for index, frame in _frames_at(capture, indices, timing):
+            began = time.perf_counter()
             aligned = _align_sheet_frame(frame, tray_tracker, outside_roi)
+            timing.align += time.perf_counter() - began
             if aligned is None:
                 continue
+            began = time.perf_counter()
             tile = _sheet_tile(aligned, roi, sheet, outside_roi=outside_roi)
+            timing.tile += time.perf_counter() - began
             if outside_roi is None and mask is None:
                 mask = _sheet_mask(roi, aligned, tile)
             tiles.append(tile)
@@ -451,6 +503,7 @@ def write_sheets(
         capture.release()
     if tray_tracker is not None and len(tiles) < max(2, math.ceil(count * 2 / 3)):
         raise TrayNotVisibleError("位置を確認できるフレームが不足しています")
+    began = time.perf_counter()
     layout = _pages(len(tiles), sheet.max_frames)
     images = _save_sheet_pages(destination, tiles, timestamps, layout)
     differences: tuple[str, ...] = ()
@@ -459,12 +512,10 @@ def write_sheets(
         compared = difference_tiles(tiles, mask)
         if compared is not None:
             differences = _save_sheet_pages(difference_path, compared, timestamps, layout)
-    return Sheets(
-        timestamps,
-        None if mask is None else endpoint_change(tiles, mask),
-        images,
-        differences,
-    )
+    change = None if mask is None else endpoint_change(tiles, mask)
+    timing.finish = time.perf_counter() - began
+    timing.log(len(tiles))
+    return Sheets(timestamps, change, images, differences)
 
 
 @dataclass(frozen=True)
