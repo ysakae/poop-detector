@@ -37,7 +37,7 @@ GUI は `poop-detector gui` で単独起動できます。`poop-detector run --g
   - `video.clip_reviews.AssessmentStore`：動画の自動判定（`video_assessments`）
   - `video.judge_runs.JudgeRunLog`：判定器を呼んだ記録（`judge_runs`。判定器・モデル・用途・時刻・成否と失敗の種類だけ。用途は `review`・`benchmark` に加えて、相談の `advice`、カロリー探しの `food_lookup`、床の候補の判定の `floor`、留守中のまとめの要約の `digest`）
   - `video.clip_reviews.CirclingReviews`：旋回候補
-  - `video.clip_screenings.ScreeningStore`：判定の前のふるい分けの指標（`clip_screenings`。記録だけで、判定には使わない）
+  - `video.clip_screenings.ScreeningStore`：判定の前のふるい分けの指標（`clip_screenings`。記録だけで、判定には使わない）。求めた所要時間と推論の回数（`elapsed_seconds`・`predictions`。版47）も同じ行に持つ
   - `video.clip_labels.ClipLabels`：動画のラベルと、動画からの記録の確定
   - `video.review_dismissals.ReviewDismissals`：確認待ちから外した動画（`review_dismissals`）
   - `video.benchmark_candidates.BenchmarkCandidates`：判定器の比較に使う評価の候補と条件のタグ（`benchmark_candidates`）
@@ -158,7 +158,7 @@ GUI は `poop-detector gui` で単独起動できます。`poop-detector run --g
 - `tray_seconds`・`weak_tray_seconds`：しきい値以上だけで数えた滞在と、低い確信度も含めた滞在の最長の時間。1秒（`MAX_GAP_SECONDS`）までの途切れはつなぐ
 - `located`・`net_turning`・`path_length`・`stop_seconds`：トレー付近の犬1頭の位置から求めた軌跡の特徴量（`trajectory.py`）
 
-推論は1回あたり百数十ミリ秒かかり、全コマを調べると1本で30秒あまり CPU を張り付かせていた（#361。所要時間のほぼすべてが推論）ので、`staged_observations` が段階的に調べます。位置合わせは全コマで行い、推論はまず1秒ごと（`COARSE_STEP`）にし、トレー付近の犬（`near_tray`。指標に使う枠と同じ範囲）か位置合わせの失敗があったコマの前後1秒未満だけを1/3秒ごとに調べ直します。見つかればさらに前後へ広げ、手前の手元にないコマは動画を読み直して調べます。トレー付近の犬のコマを1秒未満の間でつないだ塊が1秒ごとのコマを1つでも含めば、指標は全コマを調べたときと同じです（`tests/test_screening_staged.py`）。前後1秒に見つからない1秒未満の検出だけは見落とします。所要時間と内訳（取り出し・位置合わせ・推論・集計、推論と読み込みの回数）は debug ログに出します。
+推論は1回あたり百数十ミリ秒かかり、全コマを調べると1本で30秒あまり CPU を張り付かせていた（#361。所要時間のほぼすべてが推論）ので、`staged_observations` が段階的に調べます。位置合わせは全コマで行い、推論はまず1秒ごと（`COARSE_STEP`）にし、トレー付近の犬（`near_tray`。指標に使う枠と同じ範囲）か位置合わせの失敗があったコマの前後1秒未満だけを1/3秒ごとに調べ直します。見つかればさらに前後へ広げ、手前の手元にないコマは動画を読み直して調べます。トレー付近の犬のコマを1秒未満の間でつないだ塊が1秒ごとのコマを1つでも含めば、指標は全コマを調べたときと同じです（`tests/test_screening_staged.py`）。前後1秒に見つからない1秒未満の検出だけは見落とします。1本あたりの所要時間と推論の回数は `measure_clip` が求め、`ClipScreener` が指標と一緒に `clip_screenings` の `elapsed_seconds`・`predictions` に残します（版47。それより前の記録は空）。内訳（取り出し・位置合わせ・推論・集計、読み込みの回数）は debug ログに出します。
 
 OpenCV のネットはスレッド間で共有しないので、`ClipScreener` は判定のスレッドで自分の検出器を作ります。1本あたりの所要時間は、トレー付近に犬がいた時間にほぼ比例します。求め方を変えたら `SCREENING_VERSION` を上げてください。古い版の記録と混ぜて比べないためです。保存済みの動画は `video-screening` で求めます。画角は、データの保存先と `tray-scenes/` の下の過去の登録から、動画の署名で選びます。
 

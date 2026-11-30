@@ -60,6 +60,8 @@ __all__ = [
     "WEAK_CONFIDENCE",
     "ClipScreener",
     "Screening",
+    "ScreeningCost",
+    "measure_clip",
     "near_tray",
     "screen_clip",
     "staged_observations",
@@ -82,6 +84,14 @@ class Screening:
     net_turning: float  # 向きの変化の合計の大きさ（ラジアン）
     path_length: float  # 見失った間を除いた移動距離
     stop_seconds: float  # 止まっていた時間
+
+
+@dataclass(frozen=True)
+class ScreeningCost:
+    """1本の動画の指標を求めるのにかかった手間。指標とは別に、負荷の確認に使う（#361）。"""
+
+    seconds: float  # 所要時間（取り出し・位置合わせ・推論・集計の合計）
+    predictions: int  # 犬検出の推論の回数
 
 
 def _longest_stay(stamps: Sequence[float], flags: Sequence[bool]) -> float:
@@ -235,10 +245,22 @@ def screen_clip(
     *,
     tray_tracker: TrayTracker | None = None,
 ) -> Screening:
-    """動画を1/3秒ごとに調べて指標を求める。predict は WEAK_CONFIDENCE 以上の枠を返すこと。
+    """動画を1/3秒ごとに調べて指標を求める。predict は WEAK_CONFIDENCE 以上の枠を返すこと。"""
+    return measure_clip(path, predict, roi, confidence, tray_tracker=tray_tracker)[0]
+
+
+def measure_clip(
+    path: str | Path,
+    predict: ScoredPredict,
+    roi: AnyROI,
+    confidence: float,
+    *,
+    tray_tracker: TrayTracker | None = None,
+) -> tuple[Screening, ScreeningCost]:
+    """screen_clip と同じ指標と、それを求めた所要時間と推論の回数を返す。
 
     位置合わせはすべてのコマで行い、推論は staged_observations の段階的な調べ方で絞る。
-    所要時間と内訳は debug ログに出す。
+    所要時間と内訳は debug ログにも出す。
     """
     spent = {"取り出し": 0.0, "位置合わせ": 0.0, "推論": 0.0}
     passes = predicted = 0
@@ -292,7 +314,7 @@ def screen_clip(
         spent["推論"],
         finished - summarized,
     )
-    return result
+    return result, ScreeningCost(finished - started, predicted)
 
 
 class ClipScreener:
@@ -323,7 +345,7 @@ class ClipScreener:
 
             self.predict = dog.DogDetector(self.model_dir, WEAK_CONFIDENCE).predict_scored
         roi, tracker = self.scene(row)
-        result = screen_clip(path, self.predict, roi, self.confidence, tray_tracker=tracker)
-        if not self.store.save(row["id"], result):
+        result, cost = measure_clip(path, self.predict, roi, self.confidence, tray_tracker=tracker)
+        if not self.store.save(row["id"], result, cost=cost):
             raise OSError("動画の状態が変わりました")
         return result

@@ -923,6 +923,14 @@ def migrate_to_v46(db: sqlite3.Connection) -> None:
     db.execute("ALTER TABLE care_entries ADD COLUMN energy_dk INTEGER CHECK(energy_dk > 0)")
 
 
+def migrate_to_v47(db: sqlite3.Connection) -> None:
+    """ふるい分けの指標に、求めた所要時間と犬検出の推論の回数を足す（負荷の確認用。#361）。"""
+    db.execute(
+        "ALTER TABLE clip_screenings ADD COLUMN elapsed_seconds REAL CHECK(elapsed_seconds >= 0)"
+    )
+    db.execute("ALTER TABLE clip_screenings ADD COLUMN predictions INTEGER CHECK(predictions >= 0)")
+
+
 # MIGRATIONS[i] は版 i から版 i+1 への移行。末尾に足していく。
 MIGRATIONS: Sequence[Callable[[sqlite3.Connection], None]] = (
     migrate_to_v1,
@@ -971,6 +979,7 @@ MIGRATIONS: Sequence[Callable[[sqlite3.Connection], None]] = (
     migrate_to_v44,
     migrate_to_v45,
     migrate_to_v46,
+    migrate_to_v47,
 )
 LATEST_VERSION = len(MIGRATIONS)
 

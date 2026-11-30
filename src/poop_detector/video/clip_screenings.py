@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, cast
 from ..records.database import Database
 
 if TYPE_CHECKING:
-    from ..experimental.screening import Screening
+    from ..experimental.screening import Screening, ScreeningCost
     from .clips import ClipRow
 
 # 指標の列。experimental.screening.Screening の項目と同じ順に並べる。
@@ -25,6 +25,8 @@ COLUMNS = (
     "path_length",
     "stop_seconds",
 )
+# 指標を求めた所要時間（秒）と犬検出の推論の回数（版47）。それより前の記録は空。
+COST_COLUMNS = ("elapsed_seconds", "predictions")
 
 
 class ScreeningStore:
@@ -33,16 +35,28 @@ class ScreeningStore:
     def __init__(self, database: Database) -> None:
         self.connect = database.connect
 
-    def save(self, clip_id: str, screening: "Screening", version: int | None = None) -> bool:
-        """指標を保存する。変換済みの動画がなければ保存せず False を返す。"""
+    def save(
+        self,
+        clip_id: str,
+        screening: "Screening",
+        version: int | None = None,
+        *,
+        cost: "ScreeningCost | None" = None,
+    ) -> bool:
+        """指標を保存する。変換済みの動画がなければ保存せず False を返す。
+
+        cost（所要時間と推論の回数）を渡さなければ、その列は空にする。
+        """
         from ..experimental.screening import SCREENING_VERSION
 
         values = asdict(screening)
-        placeholders = ", ".join("?" for _ in COLUMNS)
-        updates = ", ".join(f"{column}=excluded.{column}" for column in COLUMNS)
+        columns = (*COLUMNS, *COST_COLUMNS)
+        placeholders = ", ".join("?" for _ in columns)
+        updates = ", ".join(f"{column}=excluded.{column}" for column in columns)
         with self.connect() as db:
+            # 列名は上の固定の COLUMNS・COST_COLUMNS だけで、値はプレースホルダーで渡す。
             cursor = db.execute(
-                f"""INSERT INTO clip_screenings (clip_id, version, screened_at, {", ".join(COLUMNS)})
+                f"""INSERT INTO clip_screenings (clip_id, version, screened_at, {", ".join(columns)})
                 SELECT id, ?, ?, {placeholders} FROM clips WHERE id=? AND status='ready'
                 ON CONFLICT(clip_id) DO UPDATE SET version=excluded.version,
                 screened_at=excluded.screened_at, {updates}""",  # noqa: S608
@@ -50,6 +64,8 @@ class ScreeningStore:
                     SCREENING_VERSION if version is None else version,
                     datetime.now(UTC).isoformat(),
                     *(values[column] for column in COLUMNS),
+                    None if cost is None else cost.seconds,
+                    None if cost is None else cost.predictions,
                     clip_id,
                 ),
             )

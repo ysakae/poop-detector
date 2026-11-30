@@ -6,7 +6,12 @@ import pytest
 
 from poop_detector.detection.roi import ROI
 from poop_detector.detection.scene import save_baseline, scene_signature
-from poop_detector.experimental.screening import SAMPLE_SECONDS, Screening, summarize
+from poop_detector.experimental.screening import (
+    SAMPLE_SECONDS,
+    Screening,
+    ScreeningCost,
+    summarize,
+)
 from poop_detector.features.dog import ScoredBox
 from poop_detector.main import main
 from poop_detector.video import benchmark_sets
@@ -79,6 +84,12 @@ def test_store_saves_screenings_and_lists_unscreened_clips(tmp_path):
     saved = clips.screenings.get(first)
     assert saved is not None
     assert (saved["weak_tray_frames"], saved["weak_tray_seconds"]) == (3, 2.0)
+    # 所要時間と推論の回数は、渡したときだけ残す。
+    assert (saved["elapsed_seconds"], saved["predictions"]) == (None, None)
+    assert clips.screenings.save(first, screening, cost=ScreeningCost(12.5, 80))
+    saved = clips.screenings.get(first)
+    assert saved is not None
+    assert (saved["elapsed_seconds"], saved["predictions"]) == (12.5, 80)
     assert saved["version"] >= 1
     assert [row["id"] for row in clips.screenings.targets({"scene", "old"}, 10)] == [second]
     assert [row["id"] for row in clips.screenings.targets({"scene"}, 10, first)] == [first]
@@ -258,6 +269,11 @@ def test_screener_skips_clips_already_screened_with_this_version(tmp_path, monke
 
     assert screener(path, row) is not None
     predicted = calls.count("predict")
+    # 1本あたりの所要時間と推論の回数も、指標と一緒に残す（#361）。
+    saved = clips.screenings.get(clip_id)
+    assert saved is not None
+    assert saved["predictions"] == predicted > 0
+    assert saved["elapsed_seconds"] >= 0
     assert screener(path, row) is None
     assert calls.count("predict") == predicted
     # 求め直しを指定すると、同じ検出器で求め直す。
