@@ -150,7 +150,8 @@ def item_time(store: "Store", clips: "ClipStore", key: str) -> str | None:
 
 
 def review_items(store: "Store", clips: "ClipStore") -> list[ReviewItem]:
-    return pending_items(store.list(), clips.list(include_assessments=True))
+    """確認待ち。動画の台帳は、確認待ちに関わる行と列だけを読む（全画面の件数で使う）。"""
+    return pending_items(store.list(), clips.review_candidates(REVIEW_SOURCES, EXCRETION_LABELS))
 
 
 def review_revision(items: Sequence[ReviewItem]) -> str:

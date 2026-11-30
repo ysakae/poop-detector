@@ -988,3 +988,30 @@ def test_v46_database_keeps_screenings_and_adds_their_cost(tmp_path):
         ).fetchone()
         # 記録を始める前に求めた指標は、所要時間と推論の回数が分からない。
         assert tuple(row) == (225, 3, None, None)
+
+
+def test_v47_database_keeps_clips_and_indexes_their_path(tmp_path):
+    # 録画の整理の候補は、同じファイルを指す別の動画がないかを path で調べる。
+    # 索引がないと動画1本ごとに台帳全体を読み直し、数千本で1秒近くかかっていた。
+    from poop_detector.video.clip_storage import CANDIDATE_SQL
+
+    path = tmp_path / "clip-path.sqlite3"
+    with sqlite3.connect(path) as db:
+        for migration in MIGRATIONS[:47]:
+            migration(db)
+        db.execute("PRAGMA user_version = 47")
+        db.execute(
+            "INSERT INTO clips (id, requested_at, status, path) "
+            "VALUES ('clip', '2026-11-30T00:00:00+00:00', 'ready', 'clips/clip.mp4')"
+        )
+    with Database(path).connect() as db:
+        assert schema_version(db) == LATEST_VERSION
+        assert tuple(db.execute("SELECT id, path FROM clips").fetchone()) == (
+            "clip",
+            "clips/clip.mp4",
+        )
+        plan = " ".join(
+            row[3] for row in db.execute(f"EXPLAIN QUERY PLAN {CANDIDATE_SQL}", ("9999",))
+        )
+        assert "SCAN other" not in plan
+        assert "clips_by_path" in plan
