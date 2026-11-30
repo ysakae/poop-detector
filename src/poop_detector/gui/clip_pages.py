@@ -1,7 +1,8 @@
 """ローカル動画の再生と、動作学習用ラベルの入力画面。"""
 
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -55,14 +56,18 @@ SOURCES = {
     "toilet_reentry": "トイレ後に再びトレーに入ったとき",
     "outside_stay": "トレー外での滞在",
 }
-# 一覧の絞り込み（?show=）。値は、動画の行がその条件に入るかを返す。
-CLIP_FILTERS: dict[str, tuple[str, Callable[[Mapping[str, Any]], bool]]] = {
-    "all": ("すべて", lambda _row: True),
-    "unlabeled": ("未ラベル", lambda row: row["label"] is None),
-    "labeled": ("ラベル済み", lambda row: row["label"] is not None),
+# 一覧の絞り込み（?show=）。値は、ボタンの文字と、動画（clips の別名 c）がその条件に入る
+# SQL の条件式。条件式は ClipStore.listing_* にそのまま渡すので、固定の文字列だけにする。
+CLIP_FILTERS: dict[str, tuple[str, str]] = {
+    "all": ("すべて", "1"),
+    "unlabeled": ("未ラベル", "c.label IS NULL"),
+    "labeled": ("ラベル済み", "c.label IS NOT NULL"),
     # 画像の差分で見つけた検知の動画（以前の「検知の一覧」の代わり）。
-    "detected": ("差分検知", lambda row: row["source"] == "detected"),
+    "detected": ("差分検知", "c.source = 'detected'"),
 }
+
+# 一覧の1ページに並べる動画の数。数千本を1ページに並べると、画面が数 MB になり1秒近くかかった。
+CLIPS_PER_PAGE = 100
 
 
 def clips_url(mode: str, clip_id: str | None = None, **extra: str) -> str:
@@ -78,15 +83,11 @@ def kept_filter(fields: Mapping[str, str]) -> str:
     return mode if mode in CLIP_FILTERS else "all"
 
 
-def clip_filters(rows: Sequence[Mapping[str, Any]], mode: str) -> list[dict[str, Any]]:
+def clip_filters(counts: Mapping[str, int], mode: str) -> list[dict[str, Any]]:
     """絞り込みのボタン。それぞれの条件に入る本数を添える。"""
     return [
-        {
-            "text": f"{text} {sum(1 for row in rows if shown(row))}",
-            "url": clips_url(value),
-            "current": value == mode,
-        }
-        for value, (text, shown) in CLIP_FILTERS.items()
+        {"text": f"{text} {counts[value]}", "url": clips_url(value), "current": value == mode}
+        for value, (text, _where) in CLIP_FILTERS.items()
     ]
 
 
@@ -318,9 +319,57 @@ def quick_form(
     }
 
 
-def clip_revision(rows: Sequence[Mapping[str, Any]]) -> str:
-    """画面と更新確認の要求で、同じ動画台帳なら同じ値を返す。"""
-    return sha256(repr(list(rows)).encode()).hexdigest()
+@dataclass(frozen=True)
+class ClipView:
+    """動画の画面に出す一覧の範囲（絞り込み・ページ・そのページの動画・絞り込みごとの本数）。
+
+    selected は ?id= で選んだ動画（絞り込みの外でも開く）。なければ None。
+    """
+
+    mode: str
+    number: int
+    shown: list[dict[str, Any]]
+    counts: dict[str, int]
+    selected: dict[str, Any] | None
+
+    @property
+    def total(self) -> int:
+        return self.counts[self.mode]
+
+    def revision(self) -> str:
+        """画面と更新確認（/page-status?clips=1）で、見ている一覧が同じなら同じ値を返す。
+
+        選んだ動画は含めない。同じページの別の動画を選ぶと右の欄だけを差し替える（clips.js）ので、
+        画面に埋めた値と比べても更新とみなさないようにする。
+        """
+        page = [tuple(row.values()) for row in self.shown]
+        state = (self.mode, self.number, sorted(self.counts.items()), page)
+        return sha256(repr(state).encode()).hexdigest()
+
+
+def clip_view(store: ClipStore, query: Mapping[str, list[str]]) -> ClipView:
+    """?show=・?page=・?id= から一覧の範囲を決め、要る行と本数だけを読む。
+
+    選んだ動画が一覧にあれば、そのページを出す（一覧の行のリンクは ID だけを持つので、
+    行を選んでも同じページにとどまる）。なければ ?page= のページ。範囲の外は近いページにする。
+    """
+    mode = query.get("show", ["all"])[0]
+    if mode not in CLIP_FILTERS:
+        mode = "all"
+    where = CLIP_FILTERS[mode][1]
+    counts = store.listing_counts({value: sql for value, (_text, sql) in CLIP_FILTERS.items()})
+    selected_id = query.get("id", [""])[0]
+    selected = store.listing_row(selected_id) if selected_id else None
+    position = store.listing_position(where, selected_id) if selected is not None else None
+    if position is not None:
+        number = position // CLIPS_PER_PAGE + 1
+    else:
+        requested = query.get("page", [""])[0]
+        number = int(requested) if requested.isdecimal() else 1
+    pages = max(1, -(-counts[mode] // CLIPS_PER_PAGE))
+    number = min(max(1, number), pages)
+    shown = store.listing(where, CLIPS_PER_PAGE, (number - 1) * CLIPS_PER_PAGE)
+    return ClipView(mode, number, shown, counts, selected)
 
 
 def render_clips(
@@ -342,17 +391,12 @@ def render_clips(
     from .pages import APP_TITLE
 
     store = ClipStore(root)
-    rows = store.list(include_assessments=True)
+    view = clip_view(store, query)
+    mode, shown = view.mode, view.shown
     selected = query.get("id", [""])[0]
     notice = bool(query.get("notice")) and bool(selected)
-    mode = query.get("show", ["all"])[0]
-    if mode not in CLIP_FILTERS:
-        mode = "all"
-    listed = [r for r in rows if CLIP_FILTERS[mode][1](r)]
-    # ID で指定した動画は、絞り込みの外でも開く。指定がなければ、絞り込んだ一覧の先頭。
-    row = next(
-        (r for r in rows if r["id"] == selected), listed[0] if listed and not notice else None
-    )
+    # ID で指定した動画は、絞り込みの外でも開く。指定がなければ、そのページの先頭。
+    row = view.selected or (shown[0] if shown and not notice else None)
     raw_assessment = store.assessments.get(row["id"]) if row else None
     context: dict[str, Any] = {
         "clip": None,
@@ -398,10 +442,10 @@ def render_clips(
         {
             clip["id"]
             for clip in store.assessments.pending(
-                len(rows), since=(datetime.now(UTC) - RESUME_WINDOW).isoformat()
+                view.counts["all"], since=(datetime.now(UTC) - RESUME_WINDOW).isoformat()
             )
         }
-        if review_enabled and listed and not focused
+        if review_enabled and shown and not focused
         else set()
     )
     items = [
@@ -412,7 +456,7 @@ def render_clips(
             mode,
             review_waiting=item["id"] in review_waiting,
         )
-        for item in listed
+        for item in shown
     ]
     has_pending = any(item["pending"] for item in items) or bool(
         context["clip"] and context["clip"]["pending"]
@@ -425,15 +469,16 @@ def render_clips(
         live=live,
         tools_alert=tools_alert(live, capacity),
         has_pending=has_pending,
-        clip_revision=clip_revision(rows),
+        clip_revision=view.revision(),
         review_revision=review_revision(queue),
         refresh_url=clips_url(mode, row["id"] if row else None),
         saved=bool(query.get("saved")),
         benchmark_saved=bool(query.get("benchmark_saved")),
         groups=by_day(items),
-        filters=clip_filters(rows, mode),
+        pager=list_pager(mode, view.number, view.total),
+        filters=clip_filters(view.counts, mode),
         show=mode,
-        any_clips=bool(rows),
+        any_clips=bool(view.counts["all"]),
         waiting=len(queue),
         clip_labels=list(CLIP_LABELS.items()),
         activities=list(ACTIVITIES.items()),
@@ -445,6 +490,24 @@ def render_clips(
         seek=seek,
         **context,
     )
+
+
+def list_pager(mode: str, number: int, total: int) -> dict[str, Any] | None:
+    """ページ送り。1ページに収まるときは出さない。"""
+    if total <= CLIPS_PER_PAGE:
+        return None
+
+    def url(page: int) -> str:
+        return clips_url(mode, **({"page": str(page)} if page > 1 else {}))
+
+    start = (number - 1) * CLIPS_PER_PAGE
+    return {
+        "first": start + 1,
+        "last": min(start + CLIPS_PER_PAGE, total),
+        "total": total,
+        "prev": url(number - 1) if number > 1 else None,
+        "next": url(number + 1) if start + CLIPS_PER_PAGE < total else None,
+    }
 
 
 def capacity_info(root: Path, disk_mb: float) -> dict[str, Any]:

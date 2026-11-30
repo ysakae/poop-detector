@@ -91,7 +91,8 @@ async function showClip(url, push) {
 
 clipList?.addEventListener("click", (event) => {
     const link = event.target.closest("a");
-    if (!link || event.defaultPrevented || event.button !== 0
+    // ページ送りは一覧ごと読み直すので、右の欄だけの差し替えにしない。
+    if (!link || link.closest(".pager") || event.defaultPrevented || event.button !== 0
         || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     showClip(link.href, true);

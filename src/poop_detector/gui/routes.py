@@ -34,7 +34,7 @@ from .assets import IMAGE_CACHE, serve_asset
 from .auth_api import safe_next
 from .clip_pages import (
     capacity_status,
-    clip_revision,
+    clip_view,
     render_clips,
     render_storage,
     stream_video,
@@ -322,8 +322,8 @@ def page_status(handler: "Handler", query: Query) -> None:
     items = review_items(app.store, app.clips)
     payload: dict[str, int | str] = {"pending": len(items), "review": review_revision(items)}
     if first(query, "clips") == "1":
-        # 動画の画面の版は、一覧（render_clips）と同じ台帳の全行から求める。
-        payload["clips"] = clip_revision(app.clips.list(include_assessments=True))
+        # 動画の画面の版は、見ている一覧の範囲（?show=・?page=・?id=）で求める。
+        payload["clips"] = clip_view(app.clips, query).revision()
     handler.respond(
         200,
         json.dumps(payload),
