@@ -964,3 +964,27 @@ def test_v45_care_entries_migrate_as_main_food(tmp_path):
                 "SELECT food, amount_dg, is_treat, energy_dk FROM care_entries WHERE id='meal'"
             ).fetchone()
         ) == ("A", 200, 0, None)
+
+
+def test_v46_database_keeps_screenings_and_adds_their_cost(tmp_path):
+    path = tmp_path / "screening-cost.sqlite3"
+    with sqlite3.connect(path) as db:
+        for migration in MIGRATIONS[:46]:
+            migration(db)
+        db.execute("PRAGMA user_version = 46")
+        db.execute(
+            "INSERT INTO clips (id, requested_at, status) "
+            "VALUES ('clip', '2026-11-30T00:00:00+00:00', 'ready')"
+        )
+        db.execute(
+            "INSERT INTO clip_screenings VALUES "
+            "('clip', 1, '2026-11-30T00:01:00+00:00', 225, 4, 3, 1.0, 2.0, 0, 5, 1.5, 3.0, 0.5)"
+        )
+    with Database(path).connect() as db:
+        assert schema_version(db) == LATEST_VERSION
+        row = db.execute(
+            "SELECT sampled, weak_tray_frames, elapsed_seconds, predictions "
+            "FROM clip_screenings WHERE clip_id='clip'"
+        ).fetchone()
+        # 記録を始める前に求めた指標は、所要時間と推論の回数が分からない。
+        assert tuple(row) == (225, 3, None, None)

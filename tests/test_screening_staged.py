@@ -13,6 +13,7 @@ from poop_detector.experimental.screening import (
     COARSE_STEP,
     SAMPLE_SECONDS,
     Screening,
+    measure_clip,
     near_tray,
     screen_clip,
     staged_observations,
@@ -314,6 +315,10 @@ def test_staged_screening_keeps_the_deferral_of_synthetic_clips(tmp_path, caplog
         result = screen_clip(path, predict, VIDEO_ROI, 0.4)
 
     assert result == full
+    measured, cost = measure_clip(path, video_predict, VIDEO_ROI, 0.4)
+    assert measured == full
+    assert cost.predictions == len(calls)
+    assert cost.seconds > 0
     assert deferred(tmp_path / "full", full) is defers
     assert deferred(tmp_path / "staged", result) is defers
     assert len(calls) < full.sampled
