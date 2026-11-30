@@ -5,7 +5,7 @@ import logging
 import os
 import sqlite3
 import time
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias, TypedDict, cast, get_args
@@ -236,18 +236,62 @@ class ClipStore:
             )
         return clip_id
 
+    # 動画の行に、自動判定と確認待ちから外したかを添える。list と画面の一覧で共通。
+    _WITH_ASSESSMENTS = """SELECT c.*, a.label AS review_label, a.error AS review_error,
+        a.location AS review_location, a.stool_condition AS review_stool_condition,
+        a.assessed_at AS review_assessed_at,
+        d.clip_id IS NOT NULL AS review_dismissed
+        FROM clips c LEFT JOIN video_assessments a ON a.clip_id=c.id
+        LEFT JOIN review_dismissals d ON d.clip_id=c.id"""
+    # 画面の一覧の並び。同じ時刻の動画は ID で並べ、ページに分けても欠けも重なりもない。
+    _LISTING_ORDER = "c.requested_at DESC, c.id"
+
     def list(self, include_assessments: bool = False) -> list[dict[str, Any]]:
         query = "SELECT * FROM clips ORDER BY requested_at DESC"
         if include_assessments:
-            query = """SELECT c.*, a.label AS review_label, a.error AS review_error,
-                a.location AS review_location, a.stool_condition AS review_stool_condition,
-                a.assessed_at AS review_assessed_at,
-                d.clip_id IS NOT NULL AS review_dismissed
-                FROM clips c LEFT JOIN video_assessments a ON a.clip_id=c.id
-                LEFT JOIN review_dismissals d ON d.clip_id=c.id
-                ORDER BY c.requested_at DESC"""
+            query = f"{self._WITH_ASSESSMENTS} ORDER BY c.requested_at DESC"
         with self.connect() as db:
             return [dict(row) for row in db.execute(query)]
+
+    # 以下の listing_* の where は、呼び出し側の固定の条件式（gui.clip_pages.CLIP_FILTERS）だけを
+    # 受け取る。clips の別名は c。値はプレースホルダーで渡す。数千本でも、要る行だけを読む。
+
+    def listing(self, where: str, limit: int, offset: int) -> "builtins.list[dict[str, Any]]":
+        """where に当てはまる動画を画面の一覧の並びで offset 本目から limit 本（自動判定つき）。"""
+        query = (
+            f"{self._WITH_ASSESSMENTS} WHERE {where}"
+            f" ORDER BY {self._LISTING_ORDER} LIMIT ? OFFSET ?"
+        )
+        with self.connect() as db:
+            return [dict(row) for row in db.execute(query, (limit, offset))]
+
+    def listing_row(self, clip_id: str) -> dict[str, Any] | None:
+        """listing と同じ列の1本。なければ None。"""
+        with self.connect() as db:
+            row = db.execute(f"{self._WITH_ASSESSMENTS} WHERE c.id=?", (clip_id,)).fetchone()
+        return dict(row) if row else None
+
+    def listing_position(self, where: str, clip_id: str) -> int | None:
+        """where に当てはまる動画の一覧で、clip_id が何本目（0 から）か。当てはまらなければ None。"""
+        # where は固定の条件式だけ（上の説明）。ID はプレースホルダーで渡す。
+        query = f"""SELECT position FROM (
+                SELECT c.id, ROW_NUMBER() OVER (ORDER BY {self._LISTING_ORDER}) - 1 AS position
+                FROM clips c WHERE {where}
+            ) WHERE id=?"""  # noqa: S608
+        with self.connect() as db:
+            row = db.execute(query, (clip_id,)).fetchone()
+        return int(row[0]) if row else None
+
+    def listing_counts(self, wheres: Mapping[str, str]) -> dict[str, int]:
+        """条件の名前ごとに、当てはまる動画の本数。"""
+        names = builtins.list(wheres)
+        # 条件式は固定の文字列だけ（上の説明）で、利用者の入力は入らない。
+        columns = ", ".join(
+            f"COALESCE(SUM(CASE WHEN {wheres[name]} THEN 1 ELSE 0 END), 0)" for name in names
+        )
+        with self.connect() as db:
+            row = db.execute(f"SELECT {columns} FROM clips c").fetchone()  # noqa: S608
+        return {name: int(value) for name, value in zip(names, row, strict=True)}
 
     def review_candidates(
         self, sources: Collection[str], labels: Collection[str]

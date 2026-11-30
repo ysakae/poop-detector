@@ -4,7 +4,18 @@
     const interval = 5000;
     const main = document.querySelector("main");
     const {clipRevision, reviewRevision} = main.dataset;
-    const endpoint = clipRevision ? "/page-status?clips=1" : "/page-status";
+
+    function endpoint() {
+        if (!clipRevision) return "/page-status";
+        // 動画の画面は、見ている一覧（絞り込み・ページ・選んだ動画）の版と比べる。
+        // 一覧の行を選ぶと URL の id だけが変わる（clips.js）ので、確かめるたびに読む。
+        const shown = new URLSearchParams(location.search);
+        const query = new URLSearchParams({clips: "1"});
+        for (const key of ["show", "page", "id"]) {
+            if (shown.has(key)) query.set(key, shown.get(key));
+        }
+        return "/page-status?" + query;
+    }
     let timer;
     let checking = false;
     let edited = false;
@@ -68,7 +79,7 @@
         if (document.hidden) return;
         checking = true;
         try {
-            const response = await fetch(endpoint, {signal: AbortSignal.timeout(interval)});
+            const response = await fetch(endpoint(), {signal: AbortSignal.timeout(interval)});
             if (response.status === 401 || response.status === 403) return;
             if (!response.ok) throw new Error("HTTP " + response.status);
             const state = await response.json();

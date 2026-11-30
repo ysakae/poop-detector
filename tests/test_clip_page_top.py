@@ -239,6 +239,7 @@ def test_pages_and_status_checks_do_not_read_every_clip(gui, monkeypatch):
     assert json.loads(body)["pending"] == 2
     assert request(server, "GET", "/records")[0] == 200
     assert calls == []
-    # 動画の画面の更新確認は、一覧と同じ台帳から版を求める。
+    # 動画の画面の更新確認も、見ている一覧の範囲だけを読んで版を求める。
     assert "clips" in json.loads(request(server, "GET", "/page-status?clips=1")[1])
-    assert len(calls) == 1
+    assert request(server, "GET", "/clips")[0] == 200
+    assert calls == []

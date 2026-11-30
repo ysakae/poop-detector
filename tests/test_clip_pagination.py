@@ -114,3 +114,67 @@ def test_page_links_reload_the_whole_list():
 
     script = (Path(__file__).parents[1] / "src/poop_detector/gui/static/clips.js").read_text()
     assert '.closest(".pager")' in script
+
+
+def revision(html):
+    return re.search(r'data-clip-revision="([0-9a-f]+)"', html)[1]
+
+
+def status_revision(server, query):
+    import json
+
+    status, body = request(server, "GET", f"/page-status?clips=1&{query}")
+    assert status == 200
+    return json.loads(body)["clips"]
+
+
+def test_list_and_status_checks_read_only_the_shown_page(gui, monkeypatch):
+    # 全行を読むと、開いている間5秒ごとの更新確認でも数千本分を読み直すことになる。
+    server, store, _ = gui
+    add_clips(store.root, CLIPS_PER_PAGE + 10)
+
+    def read_everything(*_args, **_kwargs):
+        raise AssertionError("動画の台帳の全行を読んだ")
+
+    monkeypatch.setattr(ClipStore, "list", read_everything)
+    assert listed(page(server, "/clips?page=2"))
+    status_revision(server, "page=2")
+
+
+def test_the_status_check_follows_the_shown_page(gui):
+    server, store, _ = gui
+    ids = add_clips(store.root, CLIPS_PER_PAGE * 2 + 5, label_every=3)
+    for query in ("", "page=2", "show=unlabeled&page=2", f"id={ids[CLIPS_PER_PAGE + 1]}"):
+        html = page(server, f"/clips?{query}")
+        assert revision(html) == status_revision(server, query), query
+    # 同じページの別の動画を選んでも（clips.js は右の欄だけを差し替える）、更新とみなさない。
+    first = revision(page(server, f"/clips?id={ids[1]}"))
+    assert status_revision(server, f"id={ids[2]}") == first
+    # 見ていないページの動画が変わっても、読み直さない。見ているページなら読み直す。
+    ClipStore(store.root).update(ids[CLIPS_PER_PAGE + 1], status="removed")
+    assert status_revision(server, f"id={ids[1]}") == first
+    ClipStore(store.root).update(ids[3], status="removed")
+    assert status_revision(server, f"id={ids[1]}") != first
+
+
+def test_clips_saved_at_the_same_time_are_split_without_gaps(gui):
+    server, store, _ = gui
+    clips = ClipStore(store.root)
+    with clips.connect() as db:
+        for index in range(CLIPS_PER_PAGE + 20):
+            db.execute(
+                "INSERT INTO clips (id, source, requested_at, status, path, duration) VALUES "
+                "(?, 'manual', '2026-11-30T00:00:00+00:00', 'ready', ?, 30)",
+                (f"{index:032x}", f"clips/{index:032x}.mp4"),
+            )
+    first = listed(page(server, "/clips"))
+    second = listed(page(server, "/clips?page=2"))
+    assert len(first) == CLIPS_PER_PAGE
+    assert sorted(first + second) == [f"{index:032x}" for index in range(CLIPS_PER_PAGE + 20)]
+
+
+def test_status_script_sends_the_shown_page():
+    from pathlib import Path
+
+    script = (Path(__file__).parents[1] / "src/poop_detector/gui/static/clip_status.js").read_text()
+    assert "location.search" in script
