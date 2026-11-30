@@ -931,6 +931,15 @@ def migrate_to_v47(db: sqlite3.Connection) -> None:
     db.execute("ALTER TABLE clip_screenings ADD COLUMN predictions INTEGER CHECK(predictions >= 0)")
 
 
+def migrate_to_v48(db: sqlite3.Connection) -> None:
+    """動画のファイルの場所に索引を付ける。
+
+    録画の整理の候補（video.clip_storage.CANDIDATE_SQL）は、同じファイルを指す別の動画が
+    ないかを path で調べる。索引がないと動画1本ごとに台帳全体を読み直していた。
+    """
+    db.execute("CREATE INDEX IF NOT EXISTS clips_by_path ON clips(path)")
+
+
 # MIGRATIONS[i] は版 i から版 i+1 への移行。末尾に足していく。
 MIGRATIONS: Sequence[Callable[[sqlite3.Connection], None]] = (
     migrate_to_v1,
@@ -980,6 +989,7 @@ MIGRATIONS: Sequence[Callable[[sqlite3.Connection], None]] = (
     migrate_to_v45,
     migrate_to_v46,
     migrate_to_v47,
+    migrate_to_v48,
 )
 LATEST_VERSION = len(MIGRATIONS)
 

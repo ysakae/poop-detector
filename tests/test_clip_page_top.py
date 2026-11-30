@@ -219,3 +219,26 @@ def test_page_status_tracks_new_clips_and_review_replacements(gui):
     replacement = state()
     assert replacement["pending"] == ready["pending"]
     assert replacement["review"] != ready["review"]
+
+
+def test_pages_and_status_checks_do_not_read_every_clip(gui, monkeypatch):
+    # どの画面も確認待ちの件数を出し、開いている画面は5秒ごとに更新を確かめる。
+    # 動画が数千本あっても軽いよう、動画の一覧のほかでは台帳の全行を読まない。
+    server, store, _ = gui
+    ready_clip(ClipStore(store.root))
+    calls = []
+    original = ClipStore.list
+
+    def counting(self, *args, **kwargs):
+        calls.append(args or kwargs)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(ClipStore, "list", counting)
+    status, body = request(server, "GET", "/page-status")
+    assert status == 200
+    assert json.loads(body)["pending"] == 2
+    assert request(server, "GET", "/records")[0] == 200
+    assert calls == []
+    # 動画の画面の更新確認は、一覧と同じ台帳から版を求める。
+    assert "clips" in json.loads(request(server, "GET", "/page-status?clips=1")[1])
+    assert len(calls) == 1

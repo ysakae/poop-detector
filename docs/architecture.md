@@ -140,7 +140,7 @@ GUI は `poop-detector gui` で単独起動できます。`poop-detector run --g
 
 続けて、外の回線で見るための軽い版（高さ360ピクセル・CRF 28）を `<ID>.light.mp4` で同じ `clips/` に作ります（`video/light_video.py`）。実際の録画で約1/13の大きさです。キーフレームの間隔は詰めません（静止した場面が多く、詰めると大きさが2〜3倍になる。軽い版は丸ごと読んでも小さい）。動画の画面の「通信を節約」（`static/clips.js`。ホームのライブ映像と同じ選択を端末ごとに覚える）が `/clip-video?light=1` で受け取り、まだない動画はそこで作り、作れなければ元の動画を返します。録画の容量には数え、録画の整理で一緒に消し、バックアップには入れません（`records/backup._sources` が外す）。
 
-容量の上限は `ClipCollector._worker` が変換の前後で確かめます。変換の前に `clip_storage.free_space` が、使用量が `AUTO_CLEANUP_START` に達していれば、整理の画面と同じ条件（`CANDIDATE_SQL`）で `AUTO_CLEANUP_MIN_DAYS` より古い動画を `CLEANUP_ORDER` の順に消します（`clips.auto_cleanup`）。`.review.lock` を取れないときは消しません。変換の後は `over_limit` が、`RESERVED_SOURCES`（差分検知と GUI からの保存）以外の動画を `RESERVE_RATIO` までに抑えます。
+容量の上限は `ClipCollector._worker` が変換の前後で確かめます。変換の前に `clip_storage.free_space` が、使用量が `AUTO_CLEANUP_START` に達していれば、整理の画面と同じ条件（`CANDIDATE_SQL`）で `AUTO_CLEANUP_MIN_DAYS` より古い動画を `CLEANUP_ORDER` の順に消します（`clips.auto_cleanup`）。`.review.lock` を取れないときは消しません。`CANDIDATE_SQL` は同じファイルを指す別の動画がないかを `path` で調べるので、索引 `clips_by_path`（版48）を使います。変換の後は `over_limit` が、`RESERVED_SOURCES`（差分検知と GUI からの保存）以外の動画を `RESERVE_RATIO` までに抑えます。
 
 `--video-review` では `video.review.Review` が別スレッドで変換済みクリップを監視し、時系列のコンタクトシート画像を判定器（`video.review.VideoJudge`）に渡して JSON スキーマに沿った判定を受け取ります。判定器は差し替えられる作りで、既定の実装は Codex CLI（`video.codex_cli.CodexCliJudge`）です。このモードでは差分だけの通知を抑え、判定器が根拠を確認した場合にだけ通知します。トレー内の動画の判定では、新たに出た便の状態（`review.STOOL_CONDITIONS`、`video_assessments.stool_condition`。版42）も受け取り、下痢らしいときは通知に24時間の回数（`AssessmentStore.count_condition`）を添えます。想定外の値は判定ごと捨てずに `None` にします。人が動画のラベルで付ける便の状態は `clips.stool_condition`（版44、`ClipLabels.save` が排便・両方のときだけ残す）で、値の一覧（`clips.STOOL_CONDITIONS`）は自動判定と共通です。シートを作るときに、トレー内の動画では前後の差分の指標（`review.endpoint_change`。最後の3コマのうち、最初の3コマの中央値との差が4階調を超える画素の割合が最も小さい値）も測り、判定と一緒に `video_assessments.endpoint_change` に残します。判定器を呼ぶ前のふるい分け（#152）の採否を、人のラベルがたまってから確かめるための記録で、判定と通知には使いません。`video-review` サブコマンドは同じ処理を保存済み動画に通知なしで適用します。
 
@@ -248,7 +248,7 @@ Starlette（ASGI）のアプリを uvicorn で動かすサーバーで、HTML �
 | `gui/clip_routes.py` | 録画要求、ラベル付け、確定、保護、評価候補の選択、録画整理の各 POST を受け付ける |
 | `gui/templates/` | Jinja2 のテンプレート。`base.html` が共通の枠、`_macros.html` が部品、`style.css` がスタイル（先頭にデザインの変数） |
 | `gui/templating.py` | テンプレートの環境（自動エスケープ、`StrictUndefined`）。見ている人（`VIEWER`）から共通の枠の値を渡す |
-| `gui/review_queue.py`・`gui/review_routes.py` | 確認待ち。未ラベルの検知と排泄に関わる動画を1つの列にまとめ（動画のある検知は1件）、保存後に次の件を開く。画角を変える前の動画は、撮影時の画角の署名ごとにまとめて確認待ちから外せる（ラベルは付けず、戻せる。外した動画は録画の整理の対象になる） |
+| `gui/review_queue.py`・`gui/review_routes.py` | 確認待ち。未ラベルの検知と排泄に関わる動画を1つの列にまとめ（動画のある検知は1件）、保存後に次の件を開く。画角を変える前の動画は、撮影時の画角の署名ごとにまとめて確認待ちから外せる（ラベルは付けず、戻せる。外した動画は録画の整理の対象になる）。確認待ちの件数はすべての画面の共通の枠と5秒ごとの更新確認（`/page-status`）で求めるので、`review_items` は台帳の全行ではなく、確認待ちに関わる行と列だけ（`ClipStore.review_candidates`）を読む |
 | `gui/settings_routes.py` | 管理 › 設定。`config.SETTINGS` の表から入力欄を並べ、確認してから保存する。保存とコメントの保持、直前の設定への復元は最上位の `settings_file.py` |
 | `gui/checks_routes.py` | 管理 › 確認と診断。通知のテスト送信・カメラの確認・診断情報を、CLI と同じ関数で行う |
 | `gui/models_routes.py` | 管理 › 判定器とモデル。判定器の状態と選び直し（設定の書き換えは `settings_file.py`）、監視中の判定の状況（`video/review_status.py`）、比較の結果（`video/benchmark_results.py`）、犬検出モデルの状態（`features/dog_status.py`） |

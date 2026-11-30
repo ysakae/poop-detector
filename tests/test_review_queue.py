@@ -148,3 +148,57 @@ def test_items_carry_what_the_list_shows():
     # 画像のない検知と、場所の分からない動画でも並べられる。
     bare = pending_items([event("e2", "2026-01-03T00:00:00+00:00")], [])[0]
     assert (bare.image, bare.location) == (False, None)
+
+
+def mixed_ledger(tmp_path):
+    """状態・ラベル・発生元・検知・自動判定・外したかを組み合わせた動画の台帳を作る。"""
+    import itertools
+
+    store = Store(tmp_path)
+    image = np.full((50, 50, 3), 150, np.uint8)
+    waiting = store.record(image, 0.1, None, 1)
+    labeled = store.record(image, 0.1, None, 1)
+    store.classify(labeled, "urine")
+    store.record(image, 0.1, None, 1)  # 動画のない検知
+    clips = ClipStore(tmp_path)
+    combos = itertools.product(
+        ("ready", "encoding", "removed"),
+        (None, "none", "feces"),
+        ("detected", "manual", "dog_exit", "outside_stay"),
+        (None, waiting, labeled, "missing-event"),
+        (None, "urine", "none"),
+        (False, True),
+    )
+    with clips.connect() as db:
+        for index, (status, label, source, event_id, review, dismissed) in enumerate(combos):
+            clip_id = f"c{index:04d}"
+            at = f"2026-11-{1 + index % 28:02d}T{index % 24:02d}:{index % 60:02d}:00+00:00"
+            db.execute(
+                "INSERT INTO clips (id, event_id, source, requested_at, status, label,"
+                " scene_signature) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (clip_id, event_id, source, at, status, label, f"scene{index % 3}"),
+            )
+            if review is not None:
+                db.execute(
+                    "INSERT INTO video_assessments (clip_id, label, error, location, assessed_at)"
+                    " VALUES (?, ?, ?, ?, ?)",
+                    (clip_id, review, "timeout" if index % 5 == 0 else None, "tray", at),
+                )
+            if dismissed:
+                db.execute("INSERT INTO review_dismissals VALUES (?, ?)", (clip_id, at))
+    return store, clips
+
+
+def test_review_items_match_the_full_ledger_without_reading_every_clip(tmp_path, monkeypatch):
+    # 確認待ちの件数は全画面の共通の枠と5秒ごとの更新確認で求めるので、台帳の全行を読まない。
+    from poop_detector.gui.review_queue import review_items
+
+    store, clips = mixed_ledger(tmp_path)
+    expected = pending_items(store.list(), clips.list(include_assessments=True))
+    assert len(expected) > 10
+
+    def read_everything(*_args, **_kwargs):
+        raise AssertionError("確認待ちを求めるのに動画の台帳の全行を読んだ")
+
+    monkeypatch.setattr(ClipStore, "list", read_everything)
+    assert review_items(store, clips) == expected

@@ -56,7 +56,7 @@ from .pages import (
     saved_record_url,
 )
 from .passkeys import PasskeyError
-from .review_queue import NEXT_PAGE, pending_items, review_bar, review_items, review_revision
+from .review_queue import NEXT_PAGE, review_bar, review_items, review_revision
 from .sheet_page import sheet_summary
 from .sleep_page import render_sleep
 from .templating import render_template
@@ -319,11 +319,11 @@ def page_status(handler: "Handler", query: Query) -> None:
         handler.respond(403, "アクセスできません")
         return
     app = handler.app
-    rows = app.clips.list(include_assessments=True)
-    items = pending_items(app.store.list(), rows)
+    items = review_items(app.store, app.clips)
     payload: dict[str, int | str] = {"pending": len(items), "review": review_revision(items)}
     if first(query, "clips") == "1":
-        payload["clips"] = clip_revision(rows)
+        # 動画の画面の版は、一覧（render_clips）と同じ台帳の全行から求める。
+        payload["clips"] = clip_revision(app.clips.list(include_assessments=True))
     handler.respond(
         200,
         json.dumps(payload),

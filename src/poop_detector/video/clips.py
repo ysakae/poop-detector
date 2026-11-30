@@ -1,10 +1,11 @@
 """動画の保存要求と状態の台帳（監視と GUI の両方から使う）。"""
 
+import builtins
 import logging
 import os
 import sqlite3
 import time
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias, TypedDict, cast, get_args
@@ -247,6 +248,33 @@ class ClipStore:
                 ORDER BY c.requested_at DESC"""
         with self.connect() as db:
             return [dict(row) for row in db.execute(query)]
+
+    def review_candidates(
+        self, sources: Collection[str], labels: Collection[str]
+    ) -> "builtins.list[dict[str, Any]]":
+        """確認待ちを決めるのに要る行と列だけを返す（gui.review_queue.pending_items 用）。
+
+        list(include_assessments=True) から、確認待ちに入りうる動画（変換済みでラベルがなく、
+        外しておらず、検知にひも付くか、発生元が sources か、自動判定が labels）と、
+        ひも付く検知を終わらせる動画（ラベルを付けたか外した）だけを選ぶ。
+        全画面の確認待ちの件数と更新確認で使うので、動画が数千本あっても軽く保つ。
+        """
+        source_marks = ",".join("?" * len(sources))
+        label_marks = ",".join("?" * len(labels))
+        # 文字列に足すのはプレースホルダーの「?」だけで、値はプレースホルダーで渡す。
+        query = f"""SELECT c.id, c.event_id, c.source, c.requested_at, c.status, c.label,
+                c.scene_signature, a.label AS review_label, a.error AS review_error,
+                a.location AS review_location, a.stool_condition AS review_stool_condition,
+                d.clip_id IS NOT NULL AS review_dismissed
+            FROM clips c LEFT JOIN video_assessments a ON a.clip_id=c.id
+            LEFT JOIN review_dismissals d ON d.clip_id=c.id
+            WHERE (c.status='ready' AND c.label IS NULL AND d.clip_id IS NULL
+                   AND (c.event_id IS NOT NULL OR c.source IN ({source_marks})
+                        OR a.label IN ({label_marks})))
+               OR (c.event_id IS NOT NULL AND (c.label IS NOT NULL OR d.clip_id IS NOT NULL))
+            ORDER BY c.requested_at DESC"""  # noqa: S608
+        with self.connect() as db:
+            return [dict(row) for row in db.execute(query, [*sources, *labels])]
 
     def statuses(self, clip_ids: Sequence[str]) -> dict[str, str]:
         """指定した動画の ID と状態だけを返す。台帳にない ID は含めない。"""
