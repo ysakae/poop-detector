@@ -1107,3 +1107,22 @@ def test_sheet_pages_use_the_same_frame_and_timestamp_slices(tmp_path, monkeypat
         ("difference.jpg", [0, 1, 2], [0.0, 2.5, 5.0]),
         ("difference-2.jpg", [3, 4], [7.5, 10.0]),
     ]
+
+
+def test_prompt_counts_a_lasting_dark_spot_where_the_dog_stood_as_urine(tmp_path):
+    # 濡れ跡は元画像では薄く、比較画像でしか分からないことが多い。見逃しを減らすため、
+    # 犬が立ち止まった場所に残る跡を排尿とみなす条件と、除外する条件の両方を示す。
+    from poop_detector.video.review import prepare_clip
+
+    path = tmp_path / "long.mp4"
+    write_long_video(path, 150)
+
+    class Tracker:
+        def align(self, frame):
+            return frame
+
+    row = {"duration": 150, "source": "dog_visit"}
+    with prepare_clip(path, row, ROI(0, 0, 1, 1), tray_tracker=Tracker()) as prepared:
+        assert "比較画像だけで排尿とせず" not in prepared.prompt
+        assert "元画像で薄くても" in prepared.prompt
+        assert "犬が来る前からある" in prepared.prompt
