@@ -25,7 +25,7 @@ import psutil
 from ..config import Config
 from ..frames import Frame, Mask
 from ..records.events import Store, utcnow
-from .difference import IncrementalDetector, Observation
+from .difference import IncrementalDetector, Observation, Planes
 from .roi import AnyROI
 from .scene import scene_signature
 from .state_machine import Machine
@@ -87,6 +87,8 @@ class FrameView:
     valid_mask: Mask | None
     observation: Observation
     tick: float
+    # crop の明るさと色。差分・動き・通知済み状態との比較で使い回す。
+    planes: Planes | None = None
 
 
 class MonitorExtension:
@@ -134,8 +136,8 @@ class LoopState:
     started_at: str | None = None
     # 空の判定が続き始めた時刻。clear_seconds 続いたら通知済み状態を更新する。
     settled_since: float | None = None
-    # 直前の切り出し画像。フレーム間の動きを確かめるのに使う。
-    previous: Frame | None = None
+    # 直前の切り出し画像（または求め済みの明るさと色）。フレーム間の動きを確かめるのに使う。
+    previous: Frame | Planes | None = None
     tray_state: str | None = None
     extensions: Sequence[MonitorExtension] = field(default_factory=tuple)
 
@@ -285,8 +287,9 @@ class Monitor:
     def _observe(self, raw: Frame, frame: Frame, tick: float) -> FrameView:
         valid_mask = self.roi.valid_mask(frame.shape)
         crop = self.roi.crop(frame)
-        observation = self.detector.analyze(crop, valid_mask)
-        view = FrameView(raw, frame, crop, valid_mask, observation, tick)
+        planes = self.detector.planes(crop)
+        observation = self.detector.analyze(crop, valid_mask, planes)
+        view = FrameView(raw, frame, crop, valid_mask, observation, tick, planes)
         for extension in self.extensions:
             extension.on_frame(view)
         return view
@@ -294,10 +297,12 @@ class Monitor:
     def _settle(self, view: FrameView) -> None:
         """フレーム間の動きを確かめてから状態を進め、候補が続いたら記録する。"""
         state, observation = self.state, view.observation
+        planes = self._planes(view)
         moving = state.previous is not None and self.detector.changed_from(
-            view.crop, state.previous, view.valid_mask
+            view.crop, state.previous, view.valid_mask, planes
         )
-        state.previous = view.crop.copy()
+        # Planes は crop から新たに作った配列なので、crop が後で変わっても影響しない。
+        state.previous = planes
         if moving:
             state.reset_timers()
             if observation.kind == "candidate":
@@ -308,6 +313,11 @@ class Monitor:
             state.started_at = None
         if state.machine.update(observation.kind, self.clock.monotonic()):
             self._record(view)
+
+    def _planes(self, view: FrameView) -> Planes:
+        if view.planes is None:
+            view.planes = self.detector.planes(view.crop)
+        return view.planes
 
     def _record(self, view: FrameView) -> None:
         """イベントを記録し、その跡を通知済み状態にしてから、動画保存と通知へ進む。"""
@@ -347,7 +357,9 @@ class Monitor:
         if self.state.settled_since is None:
             self.state.settled_since = self.clock.monotonic()
         if self.clock.monotonic() - self.state.settled_since >= self.config.clear_seconds and (
-            self.detector.changed_from(view.crop, self.detector.reference_image, view.valid_mask)
+            self.detector.changed_from(
+                view.crop, self.detector.reference_planes, view.valid_mask, self._planes(view)
+            )
         ):
             self.store.save_reference(view.crop, self.signature)
             self.detector.accept(view.crop)
