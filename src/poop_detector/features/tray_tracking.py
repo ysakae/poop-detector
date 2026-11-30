@@ -38,8 +38,7 @@ logger = logging.getLogger(__name__)
 
 def _optical_flow(previous: Frame, following: Frame, points: NDArray[Any]) -> tuple[Any, Any, Any]:
     """points が following のどこへ動いたかを追跡し、(位置, 成否, 誤差) を返す。"""
-    # OpenCV は nextPts に None を受け付けるが、型スタブには書かれていない。
-    return cv2.calcOpticalFlowPyrLK(  # type: ignore[call-overload,no-any-return]
+    return cv2.calcOpticalFlowPyrLK(
         previous,
         following,
         points,
