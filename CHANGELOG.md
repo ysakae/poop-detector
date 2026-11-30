@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [1.5.3] - 2026-11-30
+
+### 変更
+
+- 判定の前のふるい分け（`review.defer_short_visits` の短い出入りの判定）で、犬検出をまず1秒ごとに行い、トレー付近に犬がいたコマの前後だけ1/3秒ごとに調べ直すようにした。全コマを推論していたため、動画ごとに CPU が30〜60秒張り付いていた。人工の動画では、トレーに犬がいない動画で推論が225回から75回、所要時間が約37秒から約14秒に減った。トレー付近の犬の検出が1秒ごとのコマのどれかに掛かれば指標は変わらず、後回しの条件と `SCREENING_VERSION` も変えていない。所要時間と内訳は `-v` の debug ログに出る（#361）
+
 ## [1.5.2] - 2026-11-30
 
 ### 変更
@@ -189,7 +195,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.5.2...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.5.3...HEAD
+[1.5.3]: https://github.com/ysakae/poop-detector/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/ysakae/poop-detector/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/ysakae/poop-detector/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/ysakae/poop-detector/compare/v1.4.1...v1.5.0
