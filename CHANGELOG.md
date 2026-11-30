@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-11-30
+
+### 追加
+
+- `video-screening --report`（`--days`、既定14日）で、判定の前のふるい分けを日ごとに集計できるようにした。本数、1本あたりの平均の所要時間と推論の回数、推論したコマの割合、短い出入りの条件に当てはまった本数をタブ区切りで表示する。記録済みの値を読むだけで、動画の再分析はしない（#366）
+
+### 変更
+
+- 短い出入りとして判定を後回しにする条件を `video/clip_screenings.py` にまとめ、後回しと集計で共有した。条件そのものは変えていない（#366）
+
 ## [1.6.0] - 2026-11-30
 
 ### 追加
@@ -205,7 +215,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/ysakae/poop-detector/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/ysakae/poop-detector/compare/v1.5.3...v1.6.0
 [1.5.3]: https://github.com/ysakae/poop-detector/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/ysakae/poop-detector/compare/v1.5.1...v1.5.2
