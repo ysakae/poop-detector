@@ -387,3 +387,36 @@ def test_camera_frame_extensions_share_prediction_in_registration_order(monkeypa
     assert isinstance(sleep, monitoring.SleepExtension)
     assert remaining == [floor, presence]
     assert activity.predict is sleep.predict is shared[0] is shared[1]
+
+
+def test_monitor_converts_each_frame_once(tmp_path, monkeypatch):
+    # 差分・フレーム間の動き・通知済み状態との比較で、同じ画像の明るさと色を求め直さない。
+    from poop_detector.detection.difference import Detector
+
+    calls = {"gray": 0, "color": 0}
+    gray, color = Detector.gray, Detector.color
+
+    def counting_gray(frame):
+        calls["gray"] += 1
+        return gray(frame)
+
+    def counting_color(frame):
+        calls["color"] += 1
+        return color(frame)
+
+    loop = Monitor(
+        FrameSource(EMPTY),
+        ROI(0, 0, 1, 1),
+        EMPTY,
+        Config(data_dir=str(tmp_path), fps=10, clear_seconds=0.1),
+        SilentNotifier(),
+        clock=Clock(),
+    )
+    loop.step()
+    monkeypatch.setattr(Detector, "gray", staticmethod(counting_gray))
+    monkeypatch.setattr(Detector, "color", staticmethod(counting_color))
+    for _ in range(5):
+        loop.step()
+    # 空が clear_seconds 続いた後は、毎フレーム通知済み状態とも比べる。
+    assert loop.state.settled_since is not None
+    assert calls == {"gray": 5, "color": 5}
