@@ -12,6 +12,7 @@ from pathlib import Path
 
 RUN_PREFIX = "poop-agy-"
 STALE_SECONDS = 24 * 60 * 60
+LOGIN = Path("antigravity-cli") / "antigravity-oauth-token"
 
 
 @contextmanager
@@ -50,3 +51,17 @@ def antigravity_workspace() -> Iterator[tuple[Path, int]]:
         root = Path(folder)
         with _locked_directory(root) as lease:
             yield root, lease
+
+
+def share_login(data: Path) -> None:
+    """agy acp --login のログイン情報を、--gemini-dir に渡す一時領域から参照させる。
+
+    agy 1.5.20 以降は --gemini-dir の下のログイン情報だけを読む。写さずにリンクにするので、
+    CLI がトークンを更新しても元のファイルに残り、一時領域を消しても失われない。
+    """
+    source = Path.home() / ".gemini" / LOGIN
+    if not source.is_file():
+        return
+    target = data / LOGIN
+    target.parent.mkdir(mode=0o700)
+    target.symlink_to(source)
