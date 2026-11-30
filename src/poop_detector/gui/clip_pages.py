@@ -64,6 +64,9 @@ CLIP_FILTERS: dict[str, tuple[str, Callable[[Mapping[str, Any]], bool]]] = {
     "detected": ("差分検知", lambda row: row["source"] == "detected"),
 }
 
+# 一覧の1ページに並べる動画の数。数千本を1ページに並べると、画面が数 MB になり1秒近くかかった。
+CLIPS_PER_PAGE = 100
+
 
 def clips_url(mode: str, clip_id: str | None = None, **extra: str) -> str:
     """動画の画面の URL。絞り込みが「すべて」のときは付けない。extra は後ろに足す値。"""
@@ -349,10 +352,9 @@ def render_clips(
     if mode not in CLIP_FILTERS:
         mode = "all"
     listed = [r for r in rows if CLIP_FILTERS[mode][1](r)]
-    # ID で指定した動画は、絞り込みの外でも開く。指定がなければ、絞り込んだ一覧の先頭。
-    row = next(
-        (r for r in rows if r["id"] == selected), listed[0] if listed and not notice else None
-    )
+    number, shown = list_page(listed, selected, query.get("page", [""])[0])
+    # ID で指定した動画は、絞り込みの外でも開く。指定がなければ、そのページの先頭。
+    row = next((r for r in rows if r["id"] == selected), shown[0] if shown and not notice else None)
     raw_assessment = store.assessments.get(row["id"]) if row else None
     context: dict[str, Any] = {
         "clip": None,
@@ -412,7 +414,7 @@ def render_clips(
             mode,
             review_waiting=item["id"] in review_waiting,
         )
-        for item in listed
+        for item in shown
     ]
     has_pending = any(item["pending"] for item in items) or bool(
         context["clip"] and context["clip"]["pending"]
@@ -431,6 +433,7 @@ def render_clips(
         saved=bool(query.get("saved")),
         benchmark_saved=bool(query.get("benchmark_saved")),
         groups=by_day(items),
+        pager=list_pager(mode, number, len(listed)),
         filters=clip_filters(rows, mode),
         show=mode,
         any_clips=bool(rows),
@@ -445,6 +448,43 @@ def render_clips(
         seek=seek,
         **context,
     )
+
+
+def list_page(
+    listed: Sequence[Mapping[str, Any]], selected: str, requested: str
+) -> tuple[int, Sequence[Mapping[str, Any]]]:
+    """一覧のどのページを出すか。(ページの番号, そのページの動画) を返す。
+
+    選んだ動画が一覧にあれば、そのページを出す（一覧の行のリンクは ID だけを持つので、
+    行を選んでも同じページにとどまる）。なければ ?page= のページ。範囲の外は近いページにする。
+    """
+    index = next((i for i, row in enumerate(listed) if row["id"] == selected), None)
+    if index is not None:
+        number = index // CLIPS_PER_PAGE + 1
+    else:
+        number = int(requested) if requested.isdecimal() else 1
+    pages = max(1, -(-len(listed) // CLIPS_PER_PAGE))
+    number = min(max(1, number), pages)
+    start = (number - 1) * CLIPS_PER_PAGE
+    return number, listed[start : start + CLIPS_PER_PAGE]
+
+
+def list_pager(mode: str, number: int, total: int) -> dict[str, Any] | None:
+    """ページ送り。1ページに収まるときは出さない。"""
+    if total <= CLIPS_PER_PAGE:
+        return None
+
+    def url(page: int) -> str:
+        return clips_url(mode, **({"page": str(page)} if page > 1 else {}))
+
+    start = (number - 1) * CLIPS_PER_PAGE
+    return {
+        "first": start + 1,
+        "last": min(start + CLIPS_PER_PAGE, total),
+        "total": total,
+        "prev": url(number - 1) if number > 1 else None,
+        "next": url(number + 1) if start + CLIPS_PER_PAGE < total else None,
+    }
 
 
 def capacity_info(root: Path, disk_mb: float) -> dict[str, Any]:
