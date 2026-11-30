@@ -1,6 +1,7 @@
 {#- 確認待ち。未ラベルの検知イベントと、排泄に関わる動画の一覧。 -#}
 {% extends "base.html" %}
 {% from "_macros.html" import chip, clip_assessment, csrf_field, empty_state, icon, when %}
+{% from "_macros.html" import pager as page_links %}
 {% block content %}
 <div class="review-list-heading"><h2>確認待ち {{ count }}件</h2>
 {% if count %}<a class="button" href="{{ next_url }}">確認を始める</a>{% endif %}
@@ -31,6 +32,7 @@
 {%- endfor -%}
 </ul>
 {%- endfor %}
+{% if pager %}{{ page_links(pager, "件", "新しい件", "古い件") }}{% endif %}
 <p class="note">動画のある検知は、動画で確かめる1件にまとめています。動画で「うんち・おしっこなし」とすると、検知も誤検知として記録します。犬の出入りや滞在の動画は、自動判定でうんち・おしっこの候補になったものだけを並べます。</p>
 {% elif not done %}
 {{ empty_state("確認待ちはありません", "新しい検知や動画が保存されると、ここに並びます。") }}

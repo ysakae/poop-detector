@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 from .clip_pages import SOURCES, clip_assessment_summary
 from .list_time import by_day, list_time
 from .pages import Query
+from .paging import clamp_page, pager
 from .review_queue import (
     NEXT_PAGE,
     ReviewItem,
@@ -33,6 +34,8 @@ if TYPE_CHECKING:
     from .exchange import Exchange as Handler
 
 REVIEW_PAGE = "/review"
+# 一覧の1ページに並べる件数。数千件を1ページに並べると、画面が1 MB を超えた。
+REVIEW_PER_PAGE = 100
 
 
 def _entry(item: ReviewItem) -> dict[str, Any]:
@@ -83,7 +86,7 @@ def _scene(group: SceneGroup) -> dict[str, Any]:
 def _scene_groups(handler: "Handler") -> tuple[list[ReviewItem], list[SceneGroup]]:
     app = handler.app
     items = review_items(app.store, app.clips)
-    return items, scene_groups(items, app.clips.list(include_assessments=True))
+    return items, scene_groups(items, app.clips.scene_candidates())
 
 
 def _count(query: Query, name: str) -> int:
@@ -95,14 +98,21 @@ def _count(query: Query, name: str) -> int:
 def review_page(handler: "Handler", query: Query) -> None:
     app = handler.app
     items, groups = _scene_groups(handler)
-    entries = [_entry(item) for item in items]
+    number = clamp_page(first(query, "page"), len(items), REVIEW_PER_PAGE)
+    start = (number - 1) * REVIEW_PER_PAGE
+    entries = [_entry(item) for item in items[start : start + REVIEW_PER_PAGE]]
     scenes = [_scene(group) for group in groups]
+
+    def url(page: int) -> str:
+        return f"{REVIEW_PAGE}?page={page}" if page > 1 else REVIEW_PAGE
+
     page = render_template(
         "review.html",
         title=app.title,
-        count=len(entries),
+        count=len(items),
         review_revision=review_revision(items),
         groups=by_day(entries),
+        pager=pager(number, len(items), REVIEW_PER_PAGE, url),
         done=first(query, "done") == "1",
         end=first(query, "end") == "1",
         next_url=NEXT_PAGE,
@@ -168,11 +178,7 @@ def review_restore(handler: "Handler", form: Form) -> None:
         handler.redirect("/clips?" + urlencode({"id": clip_id}))
         return
     key = form.fields.get("scene", "")
-    ids = [
-        row["id"]
-        for row in clips.list(include_assessments=True)
-        if row["review_dismissed"] and scene_key(row["scene_signature"]) == key
-    ]
+    ids = [row["id"] for row in clips.dismissed_clips() if scene_key(row["scene_signature"]) == key]
     count = clips.dismissals.restore(ids)
     handler.redirect(f"{REVIEW_PAGE}?restored={count}")
 

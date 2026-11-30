@@ -192,10 +192,11 @@ def scene_groups(
 ) -> list[SceneGroup]:
     """確認待ちの動画と、外した動画を画角ごとに数える。新しい画角から順に並べる。
 
-    items は pending_items の結果、clips は ClipStore.list(include_assessments=True) の行。
+    items は pending_items の結果、clips は ClipStore.scene_candidates の行（list の全行でも同じ結果）。
     """
     ready = [clip for clip in clips if clip["status"] == "ready"]
-    newest = max(ready, key=lambda clip: clip["requested_at"], default=None)
+    # 同じ時刻の動画は ID で決め、渡された行の並びに左右されないようにする。
+    newest = max(ready, key=lambda clip: (clip["requested_at"], clip["id"]), default=None)
     current = newest["scene_signature"] if newest else None
     waiting: dict[str | None, list[ReviewItem]] = {}
     for item in items:

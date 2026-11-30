@@ -77,3 +77,8 @@
 {% else %}{% if show_home %}<p>{{ chip("在宅", "ok") }}</p>{% endif %}<button class="secondary" name="away" value="1">外出中にする</button>{% endif %}
 </form>
 {%- endmacro %}
+
+{#- 一覧のページ送り（gui/paging.py の pager）。unit は「本」「件」など、newer・older はボタンの文字。 -#}
+{% macro pager(page, unit, newer, older) -%}
+<div class="pager"><span>{{ page.first }}〜{{ page.last }}{{ unit }}目（{{ page.total }}{{ unit }}中）</span>{% if page.prev %}<a class="button secondary" href="{{ page.prev }}" rel="prev">← {{ newer }}</a>{% endif %}{% if page.next %}<a class="button secondary" href="{{ page.next }}" rel="next">{{ older }} →</a>{% endif %}</div>
+{%- endmacro %}

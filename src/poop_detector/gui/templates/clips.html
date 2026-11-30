@@ -1,6 +1,7 @@
 {#- 動画の一覧と、選んだ動画の再生・ラベル入力欄。 -#}
 {% extends "base.html" %}
 {% from "_macros.html" import capacity_panel, chip, clip_assessment, csrf_field, icon, location_field, show_field, when %}
+{% from "_macros.html" import pager as page_links %}
 {% from "_clip_fields.html" import clip_details, clip_metadata, record_options %}
 {% block content %}
 {% include "_review_bar.html" %}
@@ -27,7 +28,7 @@
 <a class="{% if item.active %}active{% endif %}" href="{{ item.url }}"{% if item.active %} aria-current="true"{% endif %}{% if item.pending %} data-pending-clip="{{ item.id }}" data-clip-status="{{ item.status_key }}"{% endif %}><span class="clip-thumb">{% if item.thumbnail %}<img src="/clip-thumbnail?id={{ item.id }}" alt="" loading="lazy" decoding="async">{% else %}{{ icon("video") }}{% endif %}</span><span class="clip-text">{{ when(item.when, clock=true) }}<small>{{ item.status }}</small><span class="clip-labels">{% if item.label %}<span class="clip-human-label"><span aria-hidden="true">✓</span> <span class="sr-only">人のラベル：</span>{{ item.label }}</span>{% endif %}{% if item.review_waiting %}{{ chip("判定待ち", "warn") }}{% else %}{{ clip_assessment(item.assessment) }}{% endif %}{% if item.candidate %}{{ chip(item.candidate) }}{% endif %}</span></span></a>
 {%- endfor -%}
 {%- endfor -%}
-{%- if pager %}<div class="pager"><span>{{ pager.first }}〜{{ pager.last }}本目（{{ pager.total }}本中）</span>{% if pager.prev %}<a class="button secondary" href="{{ pager.prev }}" rel="prev">← 新しい動画</a>{% endif %}{% if pager.next %}<a class="button secondary" href="{{ pager.next }}" rel="next">古い動画 →</a>{% endif %}</div>{% endif -%}
+{%- if pager %}{{ page_links(pager, "本", "新しい動画", "古い動画") }}{% endif -%}
 </nav>{% endif %}<article id="clip-detail"{% if clip and clip.pending %} data-pending-clip="{{ clip.id }}" data-clip-status="{{ clip.status_key }}"{% endif %}>
 {% if clip is none %}
 {% if notice %}<p>指定された動画を確認できません。<a href="/records/new">トイレを記録</a></p>{% endif %}

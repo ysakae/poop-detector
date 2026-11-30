@@ -293,6 +293,29 @@ class ClipStore:
             row = db.execute(f"SELECT {columns} FROM clips c").fetchone()  # noqa: S608
         return {name: int(value) for name, value in zip(names, row, strict=True)}
 
+    def scene_candidates(self) -> "builtins.list[dict[str, Any]]":
+        """画角ごとの確認待ちのまとめ（gui.review_queue.scene_groups）に要る行と列だけを返す。
+
+        確認待ちから外したラベルのない変換済みの動画と、いちばん新しい変換済みの動画
+        （いまの画角を決める）。同じ時刻のものはすべて返す。
+        """
+        query = """SELECT c.id, c.status, c.label, c.requested_at, c.scene_signature,
+                d.clip_id IS NOT NULL AS review_dismissed
+            FROM clips c LEFT JOIN review_dismissals d ON d.clip_id=c.id
+            WHERE c.status='ready' AND (
+                (c.label IS NULL AND d.clip_id IS NOT NULL)
+                OR c.requested_at=(SELECT max(requested_at) FROM clips WHERE status='ready'))
+            ORDER BY c.requested_at DESC"""
+        with self.connect() as db:
+            return [dict(row) for row in db.execute(query)]
+
+    def dismissed_clips(self) -> "builtins.list[dict[str, Any]]":
+        """確認待ちから外した動画の ID と撮影時の画角の署名。"""
+        query = """SELECT c.id, c.scene_signature FROM clips c
+            JOIN review_dismissals d ON d.clip_id=c.id"""
+        with self.connect() as db:
+            return [dict(row) for row in db.execute(query)]
+
     def review_candidates(
         self, sources: Collection[str], labels: Collection[str]
     ) -> "builtins.list[dict[str, Any]]":

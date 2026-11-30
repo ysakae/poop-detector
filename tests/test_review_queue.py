@@ -202,3 +202,18 @@ def test_review_items_match_the_full_ledger_without_reading_every_clip(tmp_path,
 
     monkeypatch.setattr(ClipStore, "list", read_everything)
     assert review_items(store, clips) == expected
+
+
+def test_scene_groups_match_the_full_ledger_without_reading_every_clip(tmp_path, monkeypatch):
+    from poop_detector.gui.review_queue import review_items, scene_groups
+
+    store, clips = mixed_ledger(tmp_path)
+    items = pending_items(store.list(), clips.list(include_assessments=True))
+    expected = scene_groups(items, clips.list(include_assessments=True))
+    assert any(group.dismissed for group in expected)
+
+    def read_everything(*_args, **_kwargs):
+        raise AssertionError("画角ごとのまとめに動画の台帳の全行を読んだ")
+
+    monkeypatch.setattr(ClipStore, "list", read_everything)
+    assert scene_groups(review_items(store, clips), clips.scene_candidates()) == expected
