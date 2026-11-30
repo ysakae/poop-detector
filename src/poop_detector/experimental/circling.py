@@ -2,7 +2,7 @@
 
 import math
 from collections import deque
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -115,7 +115,7 @@ def _single_dog_position(
 
 def sampled_frames(
     path: str | Path, *, tray_tracker: TrayTracker | None = None
-) -> Iterator[tuple[float, Frame | None]]:
+) -> Generator[tuple[float, Frame | None], None, None]:
     """動画を1/3秒ごとに (時刻, コマ) で返す。トレーの位置合わせに失敗したコマは None。"""
     capture = cv2.VideoCapture(str(path))
     next_sample = 0.0
