@@ -26,3 +26,19 @@ def test_resolution_mismatch_rejected():
     baseline, _ = spot_scene()
     with pytest.raises(ValueError, match="解像度が異なります"):
         Detector(baseline).analyze(baseline[:100])
+
+
+def test_color_planes_are_contiguous():
+    # 連続していないビューを cv2.absdiff に渡すと、1フレームの判定が百倍以上遅くなる。
+    baseline, _ = spot_scene()
+    planes = Detector.color(baseline)
+    assert planes.shape == (*baseline.shape[:2], 2)
+    assert planes.flags.c_contiguous
+
+
+def test_color_only_change_is_candidate():
+    baseline, _ = spot_scene()
+    changed = baseline.copy()
+    # 明るさをほぼ変えずに色だけを変えた小さな四角
+    changed[80:100, 80:100] = (150, 200, 230)
+    assert Detector(baseline, threshold=60).analyze(changed).kind == "candidate"

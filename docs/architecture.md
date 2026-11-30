@@ -125,6 +125,7 @@ GUI は `poop-detector gui` で単独起動できます。`poop-detector run --g
 - 監視範囲・差分の基準画像・トレー追従の基準画像の配置は `detection.scene.SceneFiles` が定義します。GUI、監視、録画評価は同じ登録先からこれらを読みます。
 - 空の基準画像は自動更新しません。`setup-roi` と `capture-baseline` は `--replace` を明示したときだけ上書きします。`load_baseline` は保存時の ROI と一致しない基準を拒否します。
 - ROI の端に接する差分は、面積が小さくても遮蔽（`occupied`）として保留します。
+- 差分の判定は、1フレームの明るさと色（`difference.Planes`）を一度だけ求めて使い回し、通知済み状態の強さは `accept` のときに求めます。色の a・b は連続した配列で持ち、2チャンネルの大きいほうは `channel_max` で求めます。連続していないビューを `cv2.absdiff` に渡したり `np.max(axis=2)` で集約したりすると、1フレームの判定が数倍〜百倍遅くなります（1920×1080 の映像で約260ms が約30ms になった）。
 
 ## ROI の種類（`detection/roi.py`）
 
