@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-11-30
+
+### 変更
+
+- 動画の自動判定で、犬が立ち止まった場所に、犬が来る前にはなかった薄い濡れ跡が現れ、離れた後も残っていれば排尿と判定する。元画像では薄く比較画像でしか分からない濡れ跡を見送っていたため、評価セット（139件）の Gemini で排尿の見逃しが11件から6件に減った（誤報は2件のまま）（#355）
+
+### 修正
+
+- Antigravity CLI 1.5.20 で、ログイン済みでも「Authentication required」になり、Gemini の動画判定がすべて失敗する問題を修正。呼び出しごとの一時領域から `agy acp --login` のログイン情報を参照できるようにした（#354）
+- `features.detect_outside` を有効にしていると、判定器の比較（`video-benchmark`）が「先に setup-roi --outside …」で止まる問題を修正。監視と同じく、トレー外の範囲を登録していなければサークルの床面を使う（#354）
+
 ## [1.5.0] - 2026-11-29
 
 ### 追加
@@ -172,7 +183,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/ysakae/poop-detector/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/ysakae/poop-detector/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/ysakae/poop-detector/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/ysakae/poop-detector/compare/v1.3.0...v1.4.0
