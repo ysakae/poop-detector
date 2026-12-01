@@ -200,3 +200,41 @@ def unregistered_names(database: Database) -> list[str]:
     """給餌の記録にあって台帳にないフードの名前（新しい記録の順）。"""
     registered = kcal_by_name(database)
     return [name for name in feeding_history(database)[2] if name not in registered]
+
+
+def unmatched_feedings(database: Database) -> list[tuple[str, int]]:
+    """台帳の名前と一致せず、カロリーを計算できない給餌の記録の銘柄と件数（新しい記録の順）。
+
+    カロリーを直接書いた記録と量のない記録は、名前を直しても計算が変わらないので数えない。
+    """
+    registered = kcal_by_name(database)
+    with database.connect() as db:
+        rows = db.execute(
+            """SELECT food, COUNT(*) AS count FROM care_entries
+            WHERE kind='feeding' AND food != '' AND energy_dk IS NULL AND amount_dg IS NOT NULL
+            AND deleted_at IS NULL
+            GROUP BY food ORDER BY MAX(at) DESC, food"""
+        ).fetchall()
+    return [(row["food"], row["count"]) for row in rows if row["food"] not in registered]
+
+
+def rename_feedings(database: Database, name: str, food_id: str) -> int:
+    """銘柄が name の給餌の記録を、使用中のフードの名前にまとめて直し、直した件数を返す。
+
+    削除した記録は書き換えない。
+    """
+    with database.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT name FROM foods WHERE id=? AND active=1", (food_id,)).fetchone()
+        if row is None:
+            raise InvalidInputError("直す先のフードを選んでください")
+        if not name or name == row["name"]:
+            raise InvalidInputError("直す銘柄の記録が見つかりません")
+        changed = db.execute(
+            """UPDATE care_entries SET food=?
+            WHERE kind='feeding' AND food=? AND deleted_at IS NULL""",
+            (row["name"], name),
+        ).rowcount
+    if not changed:
+        raise InvalidInputError("直す銘柄の記録が見つかりません")
+    return int(changed)

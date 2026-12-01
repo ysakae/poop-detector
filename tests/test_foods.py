@@ -4,7 +4,7 @@ import pytest
 
 from poop_detector.errors import InvalidInputError
 from poop_detector.records import foods
-from poop_detector.records.care import CareEntry, save_entry
+from poop_detector.records.care import CareEntry, delete_entry, entries, save_entry
 from poop_detector.records.database import Database
 from poop_detector.timezones import parse_local
 
@@ -119,6 +119,52 @@ def test_unregistered_names_lists_feeding_foods_not_in_ledger(database):
         save_entry(database, CareEntry("", at, "feeding", "u", "", food, 100))
     add(database, "ふつう")
     assert foods.unregistered_names(database) == ["新しい", "古い"]
+
+
+def feed(database, at, food, amount_dg=100, **extra):
+    return save_entry(
+        database, CareEntry("", parse_local(at), "feeding", "u", "", food, amount_dg, **extra)
+    )
+
+
+def test_unmatched_feedings_lists_names_without_kcal(database):
+    add(database, "ふつう")
+    feed(database, "2026-11-21T08:00", "古い")
+    feed(database, "2026-11-21T09:00", "古い")
+    feed(database, "2026-11-21T10:00", "ふつう")
+    feed(database, "2026-11-21T11:00", "新しい", is_treat=True)
+    # カロリーを直接書いた記録・量のない記録・削除した記録は、名前を直しても変わらない。
+    feed(database, "2026-11-21T12:00", "直接", energy_dk=500)
+    feed(database, "2026-11-21T13:00", "量なし", amount_dg=None)
+    gone = feed(database, "2026-11-21T14:00", "削除")
+    delete_entry(database, gone)
+    assert foods.unmatched_feedings(database) == [("新しい", 1), ("古い", 2)]
+
+
+def test_rename_feedings_moves_records_to_registered_name(database):
+    food = add(database, "ふつう")
+    feed(database, "2026-11-21T08:00", "ふつ")
+    feed(database, "2026-11-21T09:00", "ふつ", energy_dk=400)
+    gone = feed(database, "2026-11-21T10:00", "ふつ")
+    delete_entry(database, gone)
+    assert foods.rename_feedings(database, "ふつ", food) == 2
+    rows = entries(database, parse_local("2026-11-21T00:00").date())
+    assert [row.food for row in rows] == ["ふつう", "ふつう"]
+    assert foods.unmatched_feedings(database) == []
+    with database.connect() as db:
+        (deleted,) = db.execute("SELECT food FROM care_entries WHERE id=?", (gone,)).fetchone()
+    assert deleted == "ふつ"
+
+
+def test_rename_feedings_rejects_bad_input(database):
+    food = add(database, "ふつう")
+    stopped = add(database, "やめた")
+    foods.stop_food(database, stopped)
+    feed(database, "2026-11-21T08:00", "ふつ")
+    for name, food_id in (("ふつ", "missing"), ("ふつ", stopped), ("", food), ("ない", food)):
+        with pytest.raises(InvalidInputError):
+            foods.rename_feedings(database, name, food_id)
+    assert foods.unmatched_feedings(database) == [("ふつ", 1)]
 
 
 def test_save_food_rejects_out_of_range_kcal_and_bad_url(database):
