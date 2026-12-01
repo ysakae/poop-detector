@@ -1,6 +1,6 @@
 """シートの交換どき（#269）の、汚れの積み重なりの記録と通知を検証する。"""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import cv2
 import numpy as np
@@ -116,15 +116,89 @@ def test_status_is_empty_before_any_record(tmp_path):
 
 def test_status_counts_events_and_keeps_latest_ratio(tmp_path):
     sheet = log(tmp_path)
-    sheet.record("scene", 0.01, "settled")
-    candidate(tmp_path)
-    sheet.record("scene", 0.05, "event")
+    sheet.record("scene", 0.12, "settled")
     candidate(tmp_path)
     sheet.record("scene", 0.12, "event")
+    candidate(tmp_path)
+    sheet.record("scene", 0.05, "event")
     sheet.record("scene", 0.10, "settled")
     status = sheet.status()
-    assert (status.events, status.ratio, status.notified) == (2, 0.10, False)
+    # 割合は、直近の STEADY_WINDOW の間でいちばん低い値（増えた分は続くまで使わない）。
+    assert (status.events, status.ratio, status.notified) == (2, 0.05, False)
     assert status.measured
+
+
+START = datetime(2026, 11, 28, 22, 56, tzinfo=UTC)
+
+
+def measure(sheet, minutes, ratio, kind="settled"):
+    """交換（START）から minutes 分後に測った割合を残す。"""
+    with sheet.database.connect() as db:
+        db.execute(
+            "INSERT INTO sheet_wear (at, scene_signature, kind, ratio) VALUES (?, ?, ?, ?)",
+            ((START + timedelta(minutes=minutes)).isoformat(), "scene", kind, ratio),
+        )
+
+
+def changed_sheet(tmp_path):
+    database = events_database(tmp_path)
+    save_entry(database, CareEntry("", START, "sheet", "家族", ""))
+    return SheetWearLog(database)
+
+
+def test_brief_spike_after_sheet_change_is_not_wear(tmp_path):
+    # 実際の記録（11/29）：交換直後は 0.008 で、43分後に朝の光で一時的に 0.74 になり、すぐ戻った。
+    sheet = changed_sheet(tmp_path)
+    measure(sheet, 5, 0.008)
+    measure(sheet, 37, 0.128)
+    measure(sheet, 43, 0.737)
+    status = sheet.status()
+    assert status.ratio == 0.008
+    assert not status.due(0, 0.3)
+    measure(sheet, 43.1, 0.039)
+    measure(sheet, 46, 0.335)
+    measure(sheet, 50, 0.605)
+    # 窓の始まり（20分）に効いていたのは 5分の 0.008。
+    assert sheet.status().ratio == 0.008
+    measure(sheet, 80, 0.041)
+    assert sheet.status().ratio == 0.041
+
+
+def test_spike_right_after_sheet_change_counts_from_zero(tmp_path):
+    # 交換の時点の汚れは 0 とみなすので、交換から STEADY_WINDOW の間は割合で知らせない。
+    sheet = changed_sheet(tmp_path)
+    measure(sheet, 10, 0.6)
+    measure(sheet, 25, 0.6)
+    assert sheet.status().ratio == 0.0
+
+
+def test_wear_that_lasts_the_steady_window_counts(tmp_path):
+    sheet = changed_sheet(tmp_path)
+    measure(sheet, 5, 0.01)
+    measure(sheet, 60, 0.32, "event")
+    measure(sheet, 75, 0.35)
+    assert sheet.status().ratio == 0.01
+    measure(sheet, 91, 0.34)
+    # 60分から91分まで（STEADY_WINDOW の30分を超えて）0.32 以上が続いた。
+    assert sheet.status().ratio == 0.32
+    assert sheet.status().due(0, 0.3)
+
+
+def test_sparse_measurements_use_the_value_in_effect_at_window_start(tmp_path):
+    # 2時間測らなかった後の跳ね上がりも、窓の始まりに効いていた値（2時間前の値）と比べる。
+    sheet = changed_sheet(tmp_path)
+    measure(sheet, 5, 0.02)
+    measure(sheet, 125, 0.7)
+    assert sheet.status().ratio == 0.02
+
+
+def test_drying_lowers_the_ratio_at_once(tmp_path):
+    sheet = changed_sheet(tmp_path)
+    measure(sheet, 5, 0.01)
+    measure(sheet, 60, 0.32)
+    measure(sheet, 100, 0.33)
+    measure(sheet, 101, 0.2)
+    assert sheet.status().ratio == 0.2
 
 
 def test_status_skips_candidates_labeled_false(tmp_path):
@@ -211,7 +285,7 @@ def test_legacy_auto_reset_keeps_events_and_notification(tmp_path):
 
 def test_changing_the_scene_keeps_events_and_uses_latest_ratio(tmp_path):
     sheet = log(tmp_path)
-    sheet.record("old", 0.0, "settled")
+    sheet.record("old", 0.2, "settled")
     candidate(tmp_path)
     sheet.record("old", 0.2, "event")
     candidate(tmp_path)
@@ -280,7 +354,8 @@ def test_settling_below_one_percent_preserves_event_count(tmp_path):
     notifier = SheetNotifier()
     ext, sheet = extension(tmp_path, notifier)
     detector = IncrementalDetector(EMPTY)
-    ext.on_reference(view(EMPTY), detector, "settled")
+    # 窓の中でいちばん低い値を使うので、最初の測定は後の値より高くしておく。
+    sheet.record("scene", 0.5, "settled")
     candidate(tmp_path)
     detector.accept(STAIN)
     ext.on_reference(view(), detector, "event")
@@ -382,7 +457,7 @@ def test_home_shows_sheet_wear_after_monitoring(gui):
     _, _, body = exchange(server, "GET", "/", headers=cookie, auth=False)
     assert "シートの使用" not in body.decode()
     sheet = SheetWearLog(store.database)
-    sheet.record("scene", 0.0, "settled")
+    sheet.record("scene", 0.12, "settled")
     for _ in range(6):
         candidate(store.root)
         sheet.record("scene", 0.12, "event")

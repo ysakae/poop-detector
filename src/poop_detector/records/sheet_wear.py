@@ -2,7 +2,7 @@
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Final, Literal, TypeAlias
 
 from .database import Database
@@ -10,6 +10,11 @@ from .events import utcnow
 
 # event: 排泄候補を記録した、settled: 清掃・乾燥で通知済み状態を更新した。
 WearKind: TypeAlias = Literal["event", "settled"]
+
+# 汚れの割合は、この時間続いた値だけを使う。朝の光や露出の切り替えで、通知済み状態が
+# 空の基準と一時的に大きく違って見える（運用の記録で 0.01 前後から 0.74 に跳ね、
+# 数秒〜数分で戻った）。汚れは自然には消えないので、続かない増加は汚れとみなさない。
+STEADY_WINDOW = timedelta(minutes=30)
 
 # シートを汚した回数に数える記録の SQL。確定記録（場所が未入力のものを含む）と、まだ判定して
 # いない（保留を含む）差分検知の候補を数え、トレーの外の確定記録と誤検知の候補は数えない。
@@ -27,7 +32,8 @@ class SheetWear:
     """前回の交換からの排泄の回数と、いまの汚れの割合（監視範囲に占める差分画素の割合）。
 
     events はトレー内の確定記録と、まだ判定していない差分検知の候補の合計。
-    ratio は汚れの面積の目安で、確率でも尿の量でもない。
+    ratio は汚れの面積の目安で、確率でも尿の量でもない。直近の STEADY_WINDOW の間に
+    効いていた測定値のうち、いちばん低い値を使う（steady_ratio）。
     """
 
     since: datetime | None
@@ -79,14 +85,38 @@ class SheetWearLog:
         if since is not None:
             rows = [row for row in rows if datetime.fromisoformat(row["at"]) > since]
         # 旧バージョンの自動リセットは当時の表示と同じく汚れを 0 として扱う。
-        ratios = [row["ratio"] or 0.0 for row in rows if row["kind"] != "notified"]
+        measurements = [
+            (datetime.fromisoformat(row["at"]), row["ratio"] or 0.0)
+            for row in rows
+            if row["kind"] != "notified"
+        ]
+        if since is not None:
+            # 交換した時点のシートは汚れていないとみなす。
+            measurements.insert(0, (since, 0.0))
         return SheetWear(
             since=since,
             events=events,
-            ratio=ratios[-1] if ratios else 0.0,
+            ratio=steady_ratio(measurements),
             notified=any(row["kind"] == "notified" for row in rows),
             measured=measured,
         )
+
+
+def steady_ratio(measurements: list[tuple[datetime, float]]) -> float:
+    """最後の測定から STEADY_WINDOW さかのぼる間に効いていた値のうち、いちばん低い値。
+
+    窓の始まりより前の最後の値も、窓の始まりの時点で効いていた値として含める。
+    測定がまばらでも、窓の中の1回だけの跳ね上がりを汚れとみなさないため。
+    measurements は時刻の順に並んでいること。
+    """
+    if not measurements:
+        return 0.0
+    start = measurements[-1][0] - STEADY_WINDOW
+    in_effect = 0
+    for index, (at, _) in enumerate(measurements):
+        if at <= start:
+            in_effect = index
+    return min(ratio for _, ratio in measurements[in_effect:])
 
 
 def _count_records(db: sqlite3.Connection, start: datetime) -> int:
