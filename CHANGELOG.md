@@ -4,9 +4,11 @@
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-02
+
 ### 追加
 
-- 体重の画面のグラフの下に、日ごとの摂取カロリーの段を足した。主食とおやつを色分けして積み上げ、その日の体重と月齢から求めた目安を破線で示す。カロリーが分からない記録がある日は「?」で示し、今日の分は記録の途中なので含めない
+- 体重の画面のグラフの下に、日ごとの摂取カロリーの段を足した。主食とおやつを色分けして積み上げ、その日の体重と月齢から求めた目安を破線で示す。カロリーが分からない記録がある日は「?」で示し、今日の分は記録の途中なので含めない（#380）
 
 ## [1.8.3] - 2026-12-01
 
@@ -253,7 +255,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.8.3...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/ysakae/poop-detector/compare/v1.8.3...v1.9.0
 [1.8.3]: https://github.com/ysakae/poop-detector/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/ysakae/poop-detector/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/ysakae/poop-detector/compare/v1.8.0...v1.8.1
