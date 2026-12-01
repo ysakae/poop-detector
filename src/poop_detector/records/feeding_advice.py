@@ -195,6 +195,35 @@ def compute_advice(
     return Advice(guide, _guide_warnings(guide, today, age_days), ())
 
 
+def weight_on(rows: Sequence[Weight], day: date) -> Weight | None:
+    """測定日順の行から、その日の体重を求める。
+
+    測定の間の日は前後の測定から直線で補い、最後の測定より後は最後の値を使う。
+    最初の測定より前は分からないので None を返す。
+    """
+    before = next((row for row in reversed(rows) if row.day <= day), None)
+    if before is None:
+        return None
+    after = next((row for row in rows if row.day > day), None)
+    grams = before.grams
+    if after is not None and before.day < day:
+        share = (day - before.day).days / (after.day - before.day).days
+        grams = round(before.grams + (after.grams - before.grams) * share)
+    return Weight("", day, grams, "")
+
+
+def daily_targets(
+    profile: PetProfile, rows: Sequence[Weight], days: Sequence[date]
+) -> dict[date, float]:
+    """各日のその日の体重と月齢から求めた必要カロリー（kcal/日）。求められない日は含めない。"""
+    targets = {}
+    for day in days:
+        guide = compute_advice(profile, weight_on(rows, day), None, 0, day).guide
+        if guide is not None:
+            targets[day] = guide.kcal_per_day
+    return targets
+
+
 def weekly_gain(rows: Sequence[Weight], today: date) -> float | None:
     """直近28日の測定から、最小二乗の傾きを1週間あたりのグラムで返す。"""
     since = today - timedelta(days=GAIN_WINDOW_DAYS)

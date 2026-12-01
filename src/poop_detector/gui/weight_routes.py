@@ -1,9 +1,16 @@
 """家族が測った犬の体重を登録し、推移を表示する。"""
 
+from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
 from ..errors import InvalidInputError
+from ..records.care import entries
+from ..records.database import Database
+from ..records.feeding_advice import DayIntake, daily_targets, intake_summary
+from ..records.foods import kcal_by_name
+from ..records.profile import load_profile
 from ..records.weights import (
+    Weight,
     birth_date,
     parse_day,
     parse_grams,
@@ -19,6 +26,17 @@ from .weight_chart import weight_chart
 
 if TYPE_CHECKING:
     from .exchange import Exchange as Handler
+
+
+def _intake(
+    database: Database, rows: list[Weight], today: date
+) -> tuple[tuple[DayIntake, ...], dict[date, float]]:
+    """最初の測定から昨日までの日ごとの摂取カロリーと、その日の目安。今日は途中なので除く。"""
+    if not rows or rows[0].day >= today:
+        return (), {}
+    days = [rows[0].day + timedelta(days=offset) for offset in range((today - rows[0].day).days)]
+    summary = intake_summary(entries(database, days[0], days[-1]), kcal_by_name(database), days)
+    return summary, daily_targets(load_profile(database), rows, days)
 
 
 def _render(
@@ -53,7 +71,7 @@ def _render(
         latest=latest,
         age=(latest.day - birth).days // 7 if latest and birth and latest.day >= birth else None,
         change=latest.grams - rows[-2].grams if latest and len(rows) > 1 else None,
-        chart=weight_chart(rows),
+        chart=weight_chart(rows, *_intake(db, rows, today)),
     )
     handler.respond(400 if error else 200, page)
 

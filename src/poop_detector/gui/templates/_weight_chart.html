@@ -1,7 +1,7 @@
 {% if chart is defined %}
 {% if chart.points %}
 <figure class="weight-figure">
-<svg class="weight-chart" data-weight-chart width="620" height="335" viewBox="0 0 400 216" role="group" aria-label="体重の推移">
+<svg class="weight-chart" data-weight-chart width="620" height="{{ (chart.height * 620 / 400)|round|int }}" viewBox="0 0 400 {{ chart.height }}" role="group" aria-label="{{ "体重と摂取カロリーの推移" if chart.intake else "体重の推移" }}">
 <text class="weight-axis-unit" x="{{ chart.left - 9 }}" y="13" text-anchor="end">g</text>
 {% for y, grams in chart.grams %}
 <line class="weight-grid" x1="{{ chart.left }}" y1="{{ y }}" x2="{{ chart.right }}" y2="{{ y }}"/>
@@ -29,7 +29,37 @@
 </g>
 </g>
 {% endfor %}
+{% if chart.intake %}{% set panel = chart.intake %}
+<g class="intake-panel">
+<text class="weight-axis-unit" x="{{ chart.left - 9 }}" y="{{ panel.legend_y }}" text-anchor="end">kcal</text>
+<g class="intake-legend" transform="translate({{ chart.left + 4 }} {{ panel.legend_y }})">
+<rect class="intake-main" y="-8" width="10" height="10"/><text x="14" y="1">主食</text>
+{% if panel.treat %}<rect class="intake-treat" x="52" y="-8" width="10" height="10"/><text x="66" y="1">おやつ</text>{% endif %}
+{% if panel.target %}<line class="intake-target" x1="{{ 116 if panel.treat else 52 }}" y1="-3" x2="{{ 132 if panel.treat else 68 }}" y2="-3"/><text x="{{ 136 if panel.treat else 72 }}" y="1">目安</text>{% endif %}
+</g>
+{% for y, kcal in panel.kcal %}
+<line class="weight-grid" x1="{{ chart.left }}" y1="{{ y }}" x2="{{ chart.right }}" y2="{{ y }}"/>
+<text class="weight-tick" x="{{ chart.left - 9 }}" y="{{ y }}" dy=".33em" text-anchor="end">{{ "{:,}".format(kcal) }}</text>
+{% endfor %}
+{% for bar in panel.bars %}
+<g class="weight-data-point intake-day" transform="translate({{ bar.x }} {{ panel.top }})" tabindex="0" role="img" aria-label="{{ bar.label }}">
+<rect class="intake-hit" x="{{ -bar.width / 2 - 3 }}" width="{{ bar.width + 6 }}" height="{{ panel.bottom - panel.top }}"/>
+{% if bar.main_height > 0 %}<rect class="intake-main" x="{{ -bar.width / 2 }}" y="{{ bar.main_y - panel.top }}" width="{{ bar.width }}" height="{{ bar.main_height }}"/>{% endif %}
+{% if bar.treat_height > 0 %}<rect class="intake-treat" x="{{ -bar.width / 2 }}" y="{{ bar.treat_y - panel.top }}" width="{{ bar.width }}" height="{{ bar.treat_height }}"/>{% endif %}
+{% if bar.unknown %}<text class="intake-unknown" y="{{ bar.treat_y - panel.top - 3 }}" text-anchor="middle">?</text>{% endif %}
+{# 後ろに描く棒と重ならないよう、詳細は段の上端より上に置く。 #}
+<g class="weight-tooltip" transform="translate({{ bar.tooltip_x }} {{ -(16 + 16 * bar.lines|length) }})" aria-hidden="true">
+<rect width="150" height="{{ 12 + 16 * bar.lines|length }}" rx="7"/>
+{% for line in bar.lines %}<text class="{{ 'weight-tooltip-day' if loop.first else 'intake-tooltip-line' }}" x="10" y="{{ 18 + 16 * loop.index0 }}">{{ line }}</text>{% endfor %}
+</g>
+</g>
+{% endfor %}
+{% if panel.target %}<polyline class="intake-target" points="{{ panel.target }}"/>{% endif %}
+<path class="axis weight-axes" d="M{{ chart.left }} {{ panel.top }}V{{ panel.bottom }}H{{ chart.right }}"/>
+</g>
+{% endif %}
 </svg>
+{% if chart.intake %}<figcaption>下の段は1日の摂取カロリー（今日の分は含めません）。目安は測定のない日の体重を前後の測定から補って求めた参考値です。</figcaption>{% endif %}
 </figure>
 <script src="{{ asset('weight_chart.js') }}" defer></script>
 {% endif %}
