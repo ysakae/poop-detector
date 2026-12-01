@@ -190,6 +190,7 @@ OpenCV のネットはスレッド間で共有しないので、`ClipScreener` �
 成犬時の予想体重が分かる生後8週以降の犬は、設定上の成犬月齢が12か月以内なら、[FEDIAF 2025の成長期の式（表VII-8b）](https://www.europeanpetfood.org/wp-content/uploads/2025/09/FEDIAF-Nutritional-Guidelines_2025.pdf)で必要カロリーを求めます。成犬月齢に達する28日前から、日数に応じて成犬用のカロリーの比重を0%から100%へ上げ、最後にフードのカロリー密度でグラムへ換算します。生まれた日と同じ日付が月内にない場合は、月末にその月齢に達します。予想体重を超えた場合は体重比を100%として成長係数を計算し、予想体重の確認を促します。予想体重が不明な場合、成犬月齢が12か月を超える場合、生後8週未満の場合は従来の成長期の計算を使います。
 
 - 実績のカロリーは、給餌の記録の銘柄がフードの登録名と完全に一致したときだけ計算します（`records.foods.kcal_by_name`）。一致しない銘柄は相談の画面に `unmatched_feedings` で件数とともに出し、選んだフードの名前に `rename_feedings` でまとめて直せます（削除した記録は書き換えない）。
+- 体重の画面のグラフは、最初の測定から昨日までの日ごとの摂取カロリー（主食とおやつ）を同じ横軸の下の段に出します（`gui/weight_chart.py`）。目安の線は `feeding_advice.daily_targets` が、その日の体重（`weight_on` が前後の測定から直線で補う）と月齢で求めます。
 - 質問とカロリー探しの依頼は、`advice_messages`・`food_lookups` に `queued` の行を入れるだけで、すぐ応答します。仕事の取り出しと書き戻しは `features/advice/jobs.py` が受け持ちます。取り出しは `BEGIN IMMEDIATE` の中で行い、同じ仕事を2つの処理が取りません。`running` のまま `STALE_SECONDS` を過ぎた仕事は取り残しとして `failed`（`timeout`）にします。
 - 作業スレッド（`gui/advice_worker.py` の `advice_worker`）は GUI の稼働中だけ動き、`features/advice/worker.py` の `AdviceWorker.poll_once` が1件ずつ処理します。相談の判定器は設定（`review.provider`・`review.model`）から作ります。カロリー探しは、主の判定器、`review.fallback` の順にウェブ検索に対応するもの（`supports_lookup`）を選びます（`configured_lookup_judge`。予備には主のモデル名を渡しません）。フードの画面も同じ選び方で、探す欄を出すかを決めます。呼び出しは `judge_runs` に用途 `advice`・`food_lookup` で記録します。回答の本文と指示文はログに出しません。
 - 1時間あたりの回数は `HOURLY_LIMIT` で抑えます。動画の自動判定の上限（`review.max_per_hour`）が数えるのは用途 `review`・`benchmark` だけで（`JudgeRunLog.count_since` の `purposes`）、相談やカロリー探しの呼び出しは動画の判定の枠を使いません。

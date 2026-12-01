@@ -9,8 +9,10 @@ from poop_detector.records.care import CareEntry, delete_entry, feeding_totals, 
 from poop_detector.records.database import Database
 from poop_detector.records.feeding_advice import (
     compute_advice,
+    daily_targets,
     intake_summary,
     weekly_gain,
+    weight_on,
 )
 from poop_detector.records.profile import PetProfile
 from poop_detector.records.weights import Weight
@@ -315,3 +317,26 @@ def test_missing_inputs_reports_both_future_dates_in_order() -> None:
         "生年月日を確かめてください",
         "体重の測定日を確かめてください",
     )
+
+
+def test_weight_on_interpolates_between_measurements() -> None:
+    rows = [weight(2000, date(2026, 11, 1)), weight(3000, date(2026, 11, 11))]
+    assert weight_on(rows, date(2026, 10, 31)) is None
+    assert weight_on(rows, date(2026, 11, 1)) == Weight("", date(2026, 11, 1), 2000, "")
+    assert weight_on(rows, date(2026, 11, 4)) == Weight("", date(2026, 11, 4), 2300, "")
+    # 最後の測定より後は、最後の測定の値を使う。
+    assert weight_on(rows, date(2026, 11, 20)) == Weight("", date(2026, 11, 20), 3000, "")
+    assert weight_on([], date(2026, 11, 20)) is None
+
+
+def test_daily_targets_use_the_weight_of_each_day() -> None:
+    rows = [weight(2000, date(2026, 11, 1)), weight(3000, date(2026, 11, 11))]
+    days = [date(2026, 10, 31), date(2026, 11, 4), date(2026, 11, 20)]
+    targets = daily_targets(profile(), rows, days)
+    assert sorted(targets) == days[1:]
+    for day in days[1:]:
+        expected = compute_advice(profile(), weight_on(rows, day), None, 0, day).guide
+        assert expected is not None
+        assert targets[day] == pytest.approx(expected.kcal_per_day)
+    assert targets[days[1]] < targets[days[2]]
+    assert daily_targets(profile(birth=None), rows, days) == {}

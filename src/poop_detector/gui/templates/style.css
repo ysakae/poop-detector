@@ -23,7 +23,7 @@
 --media-bg:light-dark(#2b2623,#0f0c0b);--media-text:light-dark(#f3ede7,#f3ede7);
 --focus:light-dark(#2563eb,#8ab4ff);
 --ok:light-dark(#2e8b57,#7fd6a0);--warn:light-dark(#b96a09,#f2c25c);--off:light-dark(#8f8379,#a59a90);
---heat-stay:light-dark(#bf4a2a,#f29b7f);--heat-pass:light-dark(#2f7d6b,#6fcfb8);
+--heat-stay:light-dark(#bf4a2a,#f29b7f);--heat-pass:light-dark(#2f7d6b,#6fcfb8);--intake-main:var(--primary);--intake-treat:light-dark(#2f7d6b,#6fcfb8);
 --sleep-edge:light-dark(#1b1f230f,#ffffff0d);--sleep-none:transparent;--sleep-0:light-dark(#ebedf0,#2b2927);--sleep-1:light-dark(#9be9a8,#0e4429);--sleep-2:light-dark(#40c463,#006d32);--sleep-3:light-dark(#30a14e,#26a641);--sleep-4:light-dark(#216e39,#39d353)}
 :root[data-appearance="light"]{color-scheme:light}
 :root[data-appearance="dark"]{color-scheme:dark}
@@ -262,6 +262,14 @@ main>.card{margin-bottom:16px}.card>h2{font-size:16px;margin:0 0 10px;color:var(
 .weight-data-point:focus-visible .weight-marker{stroke-width:2.5}
 .weight-data-point:is(:hover,:focus):not([data-dismissed]) :is(.weight-guide,.weight-tooltip){visibility:visible}
 .weight-chart:has(.weight-data-point:hover) .weight-data-point:not(:hover) :is(.weight-guide,.weight-tooltip){visibility:hidden}
+.intake-main{fill:var(--intake-main)}.intake-treat{fill:var(--intake-treat)}
+.intake-day .intake-treat{stroke:var(--surface);stroke-width:1}
+.intake-target{fill:none;stroke:var(--text);stroke-width:1.5;stroke-dasharray:4 3;pointer-events:none}
+.intake-legend text{fill:var(--muted);font-size:11px}
+.intake-unknown{fill:var(--muted);font-size:12px;font-weight:700}
+.weight-chart .intake-hit{fill:transparent;cursor:pointer}
+.intake-day:is(:hover,:focus) .intake-hit{fill:var(--primary-soft)}
+.intake-tooltip-line{fill:var(--text);font-size:12px}
 @media print{.weight-chart .weight-tooltip,.weight-chart .weight-guide{visibility:hidden!important}}
 meter{height:10px;border-radius:var(--radius-pill)}meter::-webkit-meter-bar{background:var(--surface-2);border:0;border-radius:var(--radius-pill);height:10px}meter::-webkit-meter-optimum-value{background:var(--primary);border-radius:var(--radius-pill)}meter::-moz-meter-bar{background:var(--primary);border-radius:var(--radius-pill)}
 

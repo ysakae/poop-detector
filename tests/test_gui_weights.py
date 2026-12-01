@@ -119,3 +119,73 @@ def test_weight_chart_keeps_equal_measurements_on_the_same_level(gui):
     assert len(heights) == 2
     assert heights[0] == heights[1]
     assert re.search(r'<text class="weight-tick weight-gram-tick"[^>]+>0</text>', html)
+
+
+def test_weight_chart_shows_daily_intake_below(gui):
+    from datetime import datetime, time, timedelta
+
+    from poop_detector.records.care import CareEntry, save_entry
+    from poop_detector.records.foods import save_food
+    from poop_detector.records.profile import save_profile
+    from poop_detector.records.weights import save_birth_date
+    from poop_detector.timezones import local_now, local_today
+
+    server, store, _ = gui
+    database = store.database
+    today = local_today()
+    save_birth_date(database, (today - timedelta(days=150)).isoformat())
+    save_profile(database, breed="", size_class="small", adult_grams=5000, neutered="", food_id="")
+    save_food(database, name="パピー", kcal_dk=4000, source_url="", user_id="u")
+    save_weight(database, "", today - timedelta(days=6), 3000, "")
+    save_weight(database, "", today - timedelta(days=2), 3200, "")
+
+    def feed(days_ago, food, amount_dg, **extra):
+        # 深夜に実行しても、今日の記録が未来の時刻にならないようにする。
+        at = min(
+            datetime.combine(today - timedelta(days=days_ago), time(8)).astimezone(), local_now()
+        )
+        save_entry(database, CareEntry("", at, "feeding", "u", "", food, amount_dg, **extra))
+
+    feed(5, "パピー", 600)  # 60 g → 240 kcal
+    feed(5, "ジャーキー", None, is_treat=True, energy_dk=150)  # おやつ 15 kcal
+    feed(3, "パピー", 500)  # 200 kcal
+    feed(3, "不明なフード", 100)  # カロリー不明
+    feed(0, "パピー", 900)  # 今日の分は数えない
+
+    html = request(server, "GET", "/weight")[1].decode()
+    svg = html.split('<svg class="weight-chart"', 1)[1].split("</svg>", 1)[0]
+    assert 'class="intake-panel"' in svg
+    labels = re.findall(r'<g class="weight-data-point intake-day"[^>]*aria-label="([^"]+)"', svg)
+    first = (today - timedelta(days=5)).isoformat()
+    second = (today - timedelta(days=3)).isoformat()
+    assert len(labels) == 2
+    assert labels[0].startswith(f"{first} 主食 240 kcal・おやつ 15 kcal・目安 ")
+    assert labels[1].startswith(f"{second} 主食 200 kcal・おやつ 0 kcal・目安 ")
+    assert labels[1].endswith("（一部不明）")
+    assert svg.count('class="intake-main" x=') == 2
+    assert svg.count('class="intake-treat" x="-') == 1
+    assert svg.count('class="intake-unknown"') == 1
+    assert '<polyline class="intake-target"' in svg
+    assert re.search(r'<text class="weight-axis-unit"[^>]+>kcal</text>', svg)
+    for legend in ("主食", "おやつ", "目安"):
+        assert f">{legend}</text>" in svg
+    # 体重の点は、カロリーの棒と同じ横軸に並ぶ。
+    bar_x = [
+        int(x)
+        for x in re.findall(
+            r'class="weight-data-point intake-day" transform="translate\((\d+) ', svg
+        )
+    ]
+    point_x = [
+        int(x) for x in re.findall(r'class="weight-data-point" transform="translate\((\d+) ', svg)
+    ]
+    assert point_x[0] < bar_x[0] < bar_x[1] < point_x[1]
+    assert "今日の分は含めません" in html
+    assert 'style="' not in svg
+
+
+def test_weight_chart_without_feedings_has_no_intake_panel(gui):
+    server, store, _ = gui
+    save_weight(store.database, "", date(2024, 3, 1), 1500, "")
+    html = request(server, "GET", "/weight")[1].decode()
+    assert 'class="intake-panel"' not in html
