@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-01
+
+### 修正
+
+- ホームの「シートの使用」の排泄の回数が、実際より多く出ていたのを直した。差分検知の候補を記録するたびに数えていたため、「違う」と判定した誤検知も含み、動画や手入力から確定した記録は含んでいなかった。回数を、トレー内の確定記録と、まだ判定していない候補の合計にした。トレーの外の記録と誤検知の候補は数えず、ラベルを付けると回数もそれに合わせて変わる。ホームと通知の文言は「うんち・おしっこが計N回」にした（#373）
+- シートの汚れの割合が、朝の光や露出の切り替えで一時的に跳ね上がり、交換した直後でも交換どきを知らせていたのを直した。割合には直近30分の間に効いていた値のうちいちばん低い値を使い、交換した時点の割合は 0 とみなす。汚れが増えたときは30分続いてから知らせ、乾いて減ったときはすぐに反映する（#374）
+
 ## [1.8.0] - 2026-12-01
 
 ### 追加
@@ -230,7 +237,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.8.1...HEAD
+[1.8.1]: https://github.com/ysakae/poop-detector/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/ysakae/poop-detector/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/ysakae/poop-detector/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/ysakae/poop-detector/compare/v1.5.3...v1.6.0
