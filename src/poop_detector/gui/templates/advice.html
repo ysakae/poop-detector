@@ -3,6 +3,7 @@
 {% block content %}
 <h2>ごはんの相談</h2>
 {% if error %}<p class="message message-error" role="alert">{{ error }}</p>{% endif %}
+{% if notice %}<p class="message" role="status">{{ notice }}</p>{% endif %}
 <section class="settings-section">
 <h3>ごはんの目安</h3>
 {% if guide %}
@@ -27,6 +28,14 @@
 <table class="weight-table"><thead><tr><th>日</th><th>量</th><th>カロリー</th></tr></thead>
 <tbody>{% for row in intake %}<tr><td>{{ row.day }}</td><td>{{ row.grams }}</td><td>{{ row.kcal }}</td></tr>{% endfor %}</tbody></table>
 {% if average %}<p class="note">{{ average }}</p>{% endif %}
+{% if unmatched %}<div class="message message-warn">
+<p>次の銘柄はフードの登録名と一致しないため、カロリーを計算できません。登録済みのフードを選ぶと、その銘柄の記録（過去の分も含む）をまとめて直します。</p>
+{% for item in unmatched %}<form method="post" action="/advice/feedings/rename" class="settings-form">{{ csrf_field(token) }}<input type="hidden" name="name" value="{{ item.name }}">
+<div class="settings-field"><label>{{ item.name }}（{{ item.count }}件）<select name="food_id" required><option value="">直す先のフード</option>{% for food in foods %}<option value="{{ food.id }}">{{ food.label }}</option>{% endfor %}</select></label></div>
+<p class="toolbar"><button>まとめて直す</button></p>
+</form>{% endfor %}
+{% if not foods %}<p><a href="/advice/foods">フードを登録する</a></p>{% endif %}
+</div>{% endif %}
 </section>
 <section class="settings-section">
 <h3>相談</h3>

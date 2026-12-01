@@ -523,3 +523,34 @@ def test_treat_budget_tracks_main_food_and_edits(gui):
     assert submit(server, "/care/delete", {"id": treat.id}, page="/care")[0] == 303
     html = request(server, "GET", ADVICE)[1].decode()
     assert "残りの主食の目安 37.1 g" in html
+
+
+def test_unmatched_food_is_shown_and_renamed_in_bulk(gui):
+    from poop_detector.records.care import CareEntry, save_entry
+    from poop_detector.timezones import local_now
+
+    server, store, _ = gui
+    setup_guide(server, store)
+    (food,) = active_foods(store.database)
+    now = local_now()
+    for _ in range(2):
+        save_entry(store.database, CareEntry("", now, "feeding", "u", "", "パピ<b>", 200))
+    html = request(server, "GET", ADVICE)[1].decode()
+    assert "0 kcal（一部不明）" in html
+    assert "パピ&lt;b&gt;（2件）" in html
+    assert 'action="/advice/feedings/rename"' in html
+    fields = {"name": "パピ<b>", "food_id": food.id}
+    assert submit(server, "/advice/feedings/rename", fields, page=ADVICE)[0] == 303
+    html = request(server, "GET", f"{ADVICE}?renamed=2&food={food.id}")[1].decode()
+    assert "2件の記録の銘柄を「パピー」に直しました" in html
+    assert "154 kcal" in html
+    assert 'action="/advice/feedings/rename"' not in html
+
+
+def test_rename_feedings_error_returns_400(gui):
+    server, store, _ = gui
+    setup_guide(server, store)
+    fields = {"name": "ない", "food_id": "missing"}
+    status, body = submit(server, "/advice/feedings/rename", fields, page=ADVICE)
+    assert status == 400
+    assert "直す先のフード" in body.decode()

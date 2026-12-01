@@ -2,6 +2,7 @@
 
 import json
 from typing import TYPE_CHECKING
+from urllib.parse import urlencode
 from uuid import uuid4
 
 from ..config import Config
@@ -25,9 +26,11 @@ from ..records.foods import (
     parse_kcal,
     parse_source_url,
     recent_lookups,
+    rename_feedings,
     request_lookup,
     save_food,
     stop_food,
+    unmatched_feedings,
     unregistered_names,
 )
 from ..records.profile import PetProfile, save_profile
@@ -228,6 +231,7 @@ def _render_advice(
     status: int = 200,
     profile_fields: dict[str, str] | None = None,
     ask_fields: dict[str, str] | None = None,
+    notice: str = "",
 ) -> None:
     database = handler.app.store.database
     today = local_today()
@@ -247,6 +251,8 @@ def _render_advice(
         missing=list(current.advice.missing),
         disclaimer=DISCLAIMER,
         intake=intake,
+        unmatched=[{"name": name, "count": count} for name, count in unmatched_feedings(database)],
+        notice=notice,
         budget=budget_view(today_intake, current.advice.guide),
         average=average,
         gain=gain_text(current.weights, today),
@@ -299,8 +305,34 @@ def _basis(handler: "Handler") -> str:
 
 
 @get(ADVICE)
-def advice_page(handler: "Handler", _query: Query) -> None:
-    _render_advice(handler)
+def advice_page(handler: "Handler", query: Query) -> None:
+    renamed = first(query, "renamed")
+    food = next(
+        (
+            food
+            for food in active_foods(handler.app.store.database)
+            if food.id == first(query, "food")
+        ),
+        None,
+    )
+    notice = (
+        f"{renamed}件の記録の銘柄を「{food.name}」に直しました"
+        if renamed.isdigit() and food is not None
+        else ""
+    )
+    _render_advice(handler, notice=notice)
+
+
+@post("/advice/feedings/rename")
+def rename_feedings_route(handler: "Handler", form: Form) -> None:
+    """登録と名前が違う給餌の記録を、選んだフードの名前にまとめて直す。"""
+    food_id = form.fields.get("food_id", "")
+    try:
+        count = rename_feedings(handler.app.store.database, form.fields.get("name", ""), food_id)
+    except InvalidInputError as error:
+        _render_advice(handler, error=str(error), status=400)
+        return
+    handler.redirect(f"{ADVICE}?{urlencode({'renamed': count, 'food': food_id})}")
 
 
 @post("/advice/profile")
