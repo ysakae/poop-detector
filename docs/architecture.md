@@ -26,7 +26,7 @@ GUI は `poop-detector gui` で単独起動できます。`poop-detector run --g
   - `records.events.Store`：検知イベントと排泄の記録。画面は確定記録を期間（`records_between`）や件数（`latest_records`・`last_record`）で絞って読む。記録ページでは一覧と集計でそれぞれ必要な期間を取得する。絞り込みは索引 `events_records_by_start`（版32）の式 `Store.RECORD_START` と同じ式で比べる
   - `features.sleep_store.SleepStore`：睡眠の記録（`sleep_minutes`・`sleep_detection_hours`）
   - `records.foods`・`records.advice`・`records.profile`：ごはんの量の目安と相談の台帳（`foods`：フードのカロリー、`food_lookups`：カロリー探しの依頼、`advice_threads`・`advice_messages`：家族で共有する相談の会話、`pet_profile`：犬種・体格・成犬時の予想体重・去勢の有無・主に食べているフード）。どれも秘密ではないので `SECRET_TABLES` には入れず、バックアップに含める
-  - `records.sheet_wear.SheetWearLog`：シートの汚れの積み重なり（`sheet_wear`）。数え直しは、自動の行（`reset`）とシート交換のお世話の記録の新しいほうから
+  - `records.sheet_wear.SheetWearLog`：シートの汚れの積み重なり（`sheet_wear`）。数え直しはシート交換のお世話の記録から。回数は `events` の確定記録（トレーの外を除く）と未判定の差分検知の候補から数える
   - `records.floor_objects.FloorObjects`：床の候補と人のラベル（`floor_objects`）。判定器の結果（`judge_status`・`judge_label`・`judge_reason`。版38）も同じ行に持つ。枠を描いた画像は `floor-objects/` に置き、バックアップの `ALLOWED` に入れる
   - `features.daily_trends.TrendNotices`：いつもと違う日が続いたことを知らせた（日, 指標）（`trend_notices`）
   - `records.absences.Absences`・`AwayMode`：犬がサークルにいなかった区間と人のラベル（`absences`）、家族の「外出中」の切り替え（`away_mode`）

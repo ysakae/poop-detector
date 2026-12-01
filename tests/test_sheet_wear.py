@@ -16,6 +16,7 @@ from poop_detector.features.sheet_wear import SheetWearExtension
 from poop_detector.notifications import ToiletNotifier
 from poop_detector.records.care import CareEntry, save_entry
 from poop_detector.records.database import events_database
+from poop_detector.records.events import Store
 from poop_detector.records.sheet_wear import SheetWear, SheetWearLog
 
 EMPTY, STAIN = spot_scene()
@@ -59,6 +60,15 @@ class Messages(ToiletNotifier):
 
 def log(tmp_path):
     return SheetWearLog(events_database(tmp_path))
+
+
+def candidate(tmp_path, label=None, **details):
+    """差分検知の候補を1件足し、label があれば目視の判定も付ける。"""
+    store = Store(tmp_path)
+    event_id = store.record(EMPTY, 0.1, None, 1.0)
+    if label is not None:
+        store.classify(event_id, label, **details)
+    return event_id
 
 
 def view(frame=STAIN):
@@ -106,7 +116,10 @@ def test_status_is_empty_before_any_record(tmp_path):
 
 def test_status_counts_events_and_keeps_latest_ratio(tmp_path):
     sheet = log(tmp_path)
+    sheet.record("scene", 0.12, "settled")
+    candidate(tmp_path)
     sheet.record("scene", 0.12, "event")
+    candidate(tmp_path)
     sheet.record("scene", 0.05, "event")
     sheet.record("scene", 0.10, "settled")
     status = sheet.status()
@@ -188,8 +201,75 @@ def test_drying_lowers_the_ratio_at_once(tmp_path):
     assert sheet.status().ratio == 0.2
 
 
+def test_status_skips_candidates_labeled_false(tmp_path):
+    sheet = log(tmp_path)
+    sheet.record("scene", 0.01, "settled")
+    candidate(tmp_path, "false")
+    candidate(tmp_path, "false")
+    candidate(tmp_path, "urine")
+    sheet.record("scene", 0.05, "event")
+    assert sheet.status().events == 1
+
+
+def test_status_counts_confirmed_records_without_candidates(tmp_path):
+    sheet = log(tmp_path)
+    sheet.record("scene", 0.01, "settled")
+    now = datetime.now(UTC).isoformat()
+    Store(tmp_path).add_excretion("feces", now, location="tray")
+    Store(tmp_path).add_excretion("urine", now)
+    assert sheet.status().events == 2
+
+
+def test_status_skips_records_outside_the_tray(tmp_path):
+    sheet = log(tmp_path)
+    sheet.record("scene", 0.01, "settled")
+    now = datetime.now(UTC).isoformat()
+    Store(tmp_path).add_excretion("feces", now, location="outside")
+    Store(tmp_path).add_excretion("urine", now, location="outside_pen")
+    assert sheet.status().events == 0
+
+
+def test_status_keeps_unlabeled_and_pending_candidates(tmp_path):
+    sheet = log(tmp_path)
+    sheet.record("scene", 0.01, "settled")
+    candidate(tmp_path)
+    candidate(tmp_path, "unknown")
+    assert sheet.status().events == 2
+
+
+def test_status_counts_only_after_the_sheet_change(tmp_path):
+    database = events_database(tmp_path)
+    sheet = SheetWearLog(database)
+    sheet.record("scene", 0.01, "settled")
+    candidate(tmp_path)
+    changed = datetime.now(UTC)
+    save_entry(database, CareEntry("", changed, "sheet", "家族", ""))
+    candidate(tmp_path)
+    # 交換より前に始まった記録は、あとで付けても数えない。
+    Store(tmp_path).add_excretion("feces", "2020-01-01T00:00:00+00:00")
+    assert sheet.status().events == 1
+
+
+def test_counting_sql_follows_the_record_locations_and_start():
+    from poop_detector.records import sheet_wear
+    from poop_detector.records.events import EXCRETION_LOCATIONS, OUTSIDE_PEN
+
+    outside = sorted({*EXCRETION_LOCATIONS, OUTSIDE_PEN} - {"tray"})
+    assert "NOT IN (" + ",".join(f"'{name}'" for name in outside) + ")" in sheet_wear._COUNTED_SQL
+    assert Store.RECORD_START in sheet_wear._COUNTED_SQL
+
+
+def test_status_ignores_records_before_the_first_measurement(tmp_path):
+    candidate(tmp_path)
+    sheet = log(tmp_path)
+    sheet.record("scene", 0.01, "settled")
+    assert sheet.status().events == 0
+
+
 def test_legacy_auto_reset_keeps_events_and_notification(tmp_path):
     sheet = log(tmp_path)
+    sheet.record("scene", 0.01, "settled")
+    candidate(tmp_path)
     sheet.record("scene", 0.2, "event")
     sheet.mark_notified()
     # 旧バージョンが残した自動リセットは割合の測定値を持たない。
@@ -205,7 +285,10 @@ def test_legacy_auto_reset_keeps_events_and_notification(tmp_path):
 
 def test_changing_the_scene_keeps_events_and_uses_latest_ratio(tmp_path):
     sheet = log(tmp_path)
+    sheet.record("old", 0.2, "settled")
+    candidate(tmp_path)
     sheet.record("old", 0.2, "event")
+    candidate(tmp_path)
     sheet.record("new", 0.01, "event")
     status = sheet.status()
     assert (status.events, status.ratio) == (2, 0.01)
@@ -214,6 +297,7 @@ def test_changing_the_scene_keeps_events_and_uses_latest_ratio(tmp_path):
 def test_sheet_change_in_care_records_resets(tmp_path):
     database = events_database(tmp_path)
     sheet = SheetWearLog(database)
+    candidate(tmp_path)
     sheet.record("scene", 0.2, "event")
     later = datetime.now(UTC)
     save_entry(database, CareEntry("", later, "sheet", "家族", ""))
@@ -243,7 +327,9 @@ def test_extension_notifies_once_when_due(tmp_path):
     notifier = SheetNotifier()
     ext, sheet = extension(tmp_path, notifier, sheet_max_events=2, sheet_max_ratio=0)
     detector = IncrementalDetector(EMPTY)
+    ext.on_reference(view(EMPTY), detector, "settled")
     for count in (1, 2, 3):
+        candidate(tmp_path)
         detector.accept(stained(count))
         ext.on_reference(view(stained(count)), detector, "event")
     assert len(notifier.due) == 1
@@ -255,6 +341,8 @@ def test_extension_retries_when_notification_fails(tmp_path):
     notifier = SheetNotifier(accept=False)
     ext, sheet = extension(tmp_path, notifier, sheet_max_events=1, sheet_max_ratio=0)
     detector = IncrementalDetector(EMPTY)
+    ext.on_reference(view(EMPTY), detector, "settled")
+    candidate(tmp_path)
     detector.accept(STAIN)
     ext.on_reference(view(), detector, "event")
     ext.on_reference(view(), detector, "settled")
@@ -266,6 +354,9 @@ def test_settling_below_one_percent_preserves_event_count(tmp_path):
     notifier = SheetNotifier()
     ext, sheet = extension(tmp_path, notifier)
     detector = IncrementalDetector(EMPTY)
+    # 窓の中でいちばん低い値を使うので、最初の測定は後の値より高くしておく。
+    sheet.record("scene", 0.5, "settled")
+    candidate(tmp_path)
     detector.accept(STAIN)
     ext.on_reference(view(), detector, "event")
     faint_stain = EMPTY.copy()
@@ -331,7 +422,7 @@ def test_sheet_due_message_mentions_count_and_ratio():
     assert notifier.send_sheet_due(6, 0.234)
     message, path = notifier.messages[0]
     assert "ポチのトイレ" in message
-    assert "うんち・おしっこの候補が計6回" in message
+    assert "うんち・おしっこが計6回" in message
     assert "23%" in message
     assert path == "/"
 
@@ -339,7 +430,7 @@ def test_sheet_due_message_mentions_count_and_ratio():
 def test_sheet_due_message_without_events():
     notifier = Messages()
     notifier.send_sheet_due(0, 0.4)
-    assert "うんち・おしっこの候補" not in notifier.messages[0][0]
+    assert "うんち・おしっこ" not in notifier.messages[0][0]
 
 
 def test_sheet_settings_have_defaults_and_ranges():
@@ -366,11 +457,13 @@ def test_home_shows_sheet_wear_after_monitoring(gui):
     _, _, body = exchange(server, "GET", "/", headers=cookie, auth=False)
     assert "シートの使用" not in body.decode()
     sheet = SheetWearLog(store.database)
+    sheet.record("scene", 0.12, "settled")
     for _ in range(6):
+        candidate(store.root)
         sheet.record("scene", 0.12, "event")
     _, _, body = exchange(server, "GET", "/", headers=cookie, auth=False)
     html = body.decode()
     assert "シートの使用" in html
-    assert "うんち・おしっこの候補が計6回" in html
+    assert "うんち・おしっこが計6回（未確認の候補を含む）" in html
     assert "汚れは12%" in html
     assert "そろそろ交換どきです" in html
