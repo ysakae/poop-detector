@@ -120,7 +120,7 @@ class ToiletNotifier:
 
     def send_sheet_due(self, events: int, ratio: float) -> bool:
         """前回の交換からの排泄の回数か、汚れの割合が上限に達したことを知らせる。"""
-        count = f"うんち・おしっこの候補が計{events}回、" if events else ""
+        count = f"うんち・おしっこが計{events}回、" if events else ""
         message = (
             f"{self.owner}トイレのシートがそろそろ交換どきです。"
             f"前回の交換から、{count}汚れは監視範囲の約{ratio:.0%}です。"
