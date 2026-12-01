@@ -24,6 +24,7 @@ from ..features.tray_registration import TrayRegistration, TrayScene
 from ..frames import Frame
 from ..gui.server import background_gui
 from ..records.database import events_database
+from ..video.judge_source import startup_judge
 from ..video.recording import ClipCollector
 from ..web_address import WebOptions
 from .context import (
@@ -38,7 +39,6 @@ from .context import (
     outage_tracker,
     with_web_push,
 )
-from .review import ready_judge
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +48,7 @@ if TYPE_CHECKING:
     from ..notifications import ToiletNotifier
     from ..video.clip_reviews import Assessment
     from ..video.clips import ClipRow
-    from ..video.judge_source import JudgeSource
+    from ..video.judge_source import JudgeBuilder, JudgeSource
     from ..video.review import Review, VideoJudge
 
 
@@ -70,7 +70,12 @@ def run(args: argparse.Namespace, context: CommandContext) -> int:
     context = replace(context, config=check_monitor_features(config))
     config = context.config
     outside_roi = load_outside_roi(context) if config.detect_outside_enabled else None
-    judge = ready_judge(config) if config.video_review_enabled else None
+    # 主の判定器を確かめられなくても監視は止めず、予備か確かめ直しで判定を続ける。
+    judge = (
+        startup_judge(config.review_provider, config.review_model)
+        if config.video_review_enabled
+        else None
+    )
     settings = load_connection_settings()
     primary, _ = build_notifier(context.config, settings, sends=True)
     # ntfy・macOS の通知に加えて、GUI で購読した人の端末へ Web Push でも送る。
@@ -96,14 +101,40 @@ def load_activity_recorder(context: CommandContext) -> ActivityRecorder:
     return ActivityRecorder(ActivityStore(context.root), load_activity_layout(context))
 
 
-def judge_source(config_path: str, config: Config, judge: "VideoJudge") -> "JudgeSource":
-    """管理 › 判定器とモデルで選び直した判定器を、監視を止めずに次の動画から使う。"""
-    from ..video.judge_source import FallbackJudges, JudgeChoice, ReloadingJudge
+def judge_source(
+    config_path: str,
+    config: Config,
+    judge: "VideoJudge",
+    *,
+    build: "JudgeBuilder | None" = None,
+) -> "JudgeSource":
+    """管理 › 判定器とモデルで選び直した判定器を、監視を止めずに次の動画から使う。
+
+    起動時に主の判定器を確かめられなかったとき（UnavailableJudge）は、予備から判定を始める。
+    """
+    from ..video.judge_source import (
+        FallbackJudges,
+        JudgeChoice,
+        ReloadingJudge,
+        UnavailableJudge,
+    )
 
     initial = JudgeChoice(judge, config.review_provider, config.review_model or None)
     primary = ReloadingJudge(config_path, initial)
     spares = config.fallback_providers
-    return FallbackJudges(primary, spares) if spares else primary
+    unavailable = isinstance(judge, UnavailableJudge)
+    if not spares:
+        if unavailable:
+            logger.warning("予備の判定器がありません。判定器が使えるようになるまで確かめ直します")
+        return primary
+    judges = (
+        FallbackJudges(primary, spares)
+        if build is None
+        else FallbackJudges(primary, spares, build=build)
+    )
+    if unavailable:
+        judges.skip_primary()
+    return judges
 
 
 def review_watcher(

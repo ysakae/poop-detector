@@ -173,6 +173,8 @@ OpenCV のネットはスレッド間で共有しないので、`ClipScreener` �
 
 `review.fallback` に予備の判定器があるときは、`judge_source.FallbackJudges` が主の判定器の出どころを包みます。`Review` が続けて失敗した回数を `JudgeSource.note` で伝え、`SWITCH_AFTER` 回に達すると、使える状態の次の判定器に切り替えます。続けて失敗した回数は切り替えても 0 に戻さないので、切り替えた先も失敗すればすぐ次へ進み、待ち時間も伸び続けます。`RETURN_SECONDS` が過ぎたら主の判定器に戻して試します。
 
+監視（`run --video-review`）の起動時に主の判定器の確認（`check()`）に失敗しても、監視は止めません（CLI の更新でモデルが消えたときに、systemd の再起動を繰り返して監視が止まったため）。`judge_source.startup_judge` が理由をログに残し、代わりに `UnavailableJudge` を返します。`UnavailableJudge` は呼ばれるたびに主の判定器を作り直して確かめ、使えない間は `JudgeCallError`（確認の失敗の種類。付いていなければ `other`・`check`）で失敗するので、ほかの呼び出しの失敗と同じく待ち時間の伸長・動画の試し直し・判定器の停止の通知（`JudgeWatchdog`）に乗ります。使えるようになれば、それ以後は確かめた判定器を使います。予備があれば `commands/run.judge_source` が `FallbackJudges.skip_primary` で使える最初の予備から判定を始め、`RETURN_SECONDS` 後に主へ戻して試します。予備も使えなければその旨をログに残し、主の判定器を確かめ直し続けます。管理 › 判定器とモデルで選び直した判定器は、これまでどおり `ReloadingJudge` が次の動画から使います。判定器が使えない間も、差分だけの通知は抑えたままです（判定を待つ動画は未判定のまま残り、判定器が戻れば判定して通知する。止まり続ければ判定器の停止として知らせる）。
+
 ### 判定器の使用量
 
 判定の台帳（`video_assessments`）は動画1本につき1行で、失敗した判定は再試行で上書きされるため、CLI を呼んだ回数は数えられません。そこで `video.judge_runs.RecordingJudge` が判定器を包み、`judge` を呼ぶたびに `judge_runs` へ1行を追記します。監視と `video-review`（`Review._run`、用途 `review`）と、`video-benchmark`（`commands/benchmark.record_runs`、用途 `benchmark`）の両方で記録します。比較は運用の判定・ラベルを書き換えませんが、この記録だけは残します。版15への移行では、それまでの判定を台帳の1行につき1回として写します。

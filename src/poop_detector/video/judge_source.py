@@ -11,9 +11,10 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from ..config import Config, ConfigError
+from .judge_failures import JudgeCallError
 
 if TYPE_CHECKING:
     from .review import VideoJudge
@@ -60,6 +61,67 @@ def _default_builder(provider: str, model: str) -> "VideoJudge":
     from .providers import build_judge
 
     return build_judge(provider, model)
+
+
+class UnavailableJudge:
+    """起動時の確認に失敗した主の判定器の代わり。呼ばれるたびに確かめ直す。
+
+    使えない間の呼び出しは JudgeCallError で失敗させ、判定器の停止として数えさせる
+    （試し直しの待ち時間の伸長、予備への切り替え、JudgeWatchdog の通知）。CLI の更新などで
+    使えるようになれば、それ以後は確かめた判定器をそのまま使う。
+    """
+
+    def __init__(
+        self, provider: str, model: str, *, build: JudgeBuilder = _default_builder
+    ) -> None:
+        self.provider, self.model, self.build = provider, model, build
+        self.name = provider
+        self.ready: VideoJudge | None = None
+
+    @property
+    def last_usage(self) -> object:
+        return getattr(self.ready, "last_usage", None)
+
+    def _judge(self) -> "VideoJudge":
+        if self.ready is not None:
+            return self.ready
+        try:
+            judge = self.build(self.provider, self.model)
+            judge.check()
+        except JudgeCallError:
+            raise
+        except ValueError as error:
+            # 文言はインストールとログインの案内だけで、外部の出力は含まない。
+            raise JudgeCallError(str(error), "other", "check") from None
+        logger.info("主の判定器（%s）が使えるようになりました", self.provider)
+        self.ready = judge
+        return judge
+
+    def check(self) -> None:
+        self._judge()
+
+    def judge(
+        self, folder: Path, prompt: str, images: Sequence[str], schema: dict[str, Any]
+    ) -> object:
+        return self._judge().judge(folder, prompt, images, schema)
+
+
+def startup_judge(
+    provider: str, model: str, *, build: JudgeBuilder = _default_builder
+) -> "VideoJudge":
+    """監視の起動時に主の判定器を用意する。確かめられなくても、監視を止めずに代わりを返す。"""
+    try:
+        judge = build(provider, model)
+        judge.check()
+    except ValueError as error:
+        # 文言はインストールとログインの案内だけで、外部の出力は含まない。
+        logger.warning(
+            "主の判定器（%s）を確認できません。監視は続け、判定器は確かめ直します: %s",
+            provider,
+            error,
+        )
+        return UnavailableJudge(provider, model, build=build)
+    return judge
 
 
 class ReloadingJudge:
@@ -161,23 +223,40 @@ class FallbackJudges:
         if judge_failures < self.SWITCH_AFTER:
             return
         with self.lock:
-            count = len(self.providers) + 1
-            for step in range(1, count):
-                position = (self.position + step) % count
-                if position == 0:
-                    logger.warning("予備の判定器も失敗したため、主の判定器に戻します")
-                    self.position, self.spare = 0, None
-                    return
-                provider = self.providers[position - 1]
-                try:
-                    judge = self.build(provider, "")
-                    judge.check()
-                except ValueError:
-                    continue
-                logger.warning(
-                    "判定器の呼び出しが続けて失敗したため、予備の判定器（%s）に切り替えます",
-                    provider,
-                )
-                self.position, self.spare = position, JudgeChoice(judge, provider, None)
-                self.return_at = self.clock() + self.RETURN_SECONDS
-                return
+            provider = self._switch()
+        if provider is None:
+            logger.warning("予備の判定器も失敗したため、主の判定器に戻します")
+        else:
+            logger.warning(
+                "判定器の呼び出しが続けて失敗したため、予備の判定器（%s）に切り替えます",
+                provider,
+            )
+
+    def skip_primary(self) -> bool:
+        """主の判定器を使えないとき、使える最初の予備から判定を始める。始められたら True。"""
+        with self.lock:
+            provider = self._switch()
+        if provider is None:
+            logger.warning("予備の判定器も使えません。判定器が使えるようになるまで確かめ直します")
+            return False
+        logger.warning("主の判定器を使えないため、予備の判定器（%s）から判定を始めます", provider)
+        return True
+
+    def _switch(self) -> str | None:
+        """いまの次の使える判定器に切り替え、その名前を返す。一巡したら主に戻して None。"""
+        count = len(self.providers) + 1
+        for step in range(1, count):
+            position = (self.position + step) % count
+            if position == 0:
+                break
+            provider = self.providers[position - 1]
+            try:
+                judge = self.build(provider, "")
+                judge.check()
+            except ValueError:
+                continue
+            self.position, self.spare = position, JudgeChoice(judge, provider, None)
+            self.return_at = self.clock() + self.RETURN_SECONDS
+            return provider
+        self.position, self.spare = 0, None
+        return None
