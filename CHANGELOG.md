@@ -4,9 +4,11 @@
 
 ## [Unreleased]
 
+## [1.8.2] - 2026-12-01
+
 ### 修正
 
-- 動画の自動判定（`--video-review`）を使う監視が、起動時に主の判定器を確認できない（CLI の更新で設定のモデルが消えた、ログインが切れたなど）と終了し、監視ごと止まっていたのを直した。理由をログに残して監視は起動し、`review.fallback` の予備から判定を始める。予備も使えなければ主の判定器を確かめ直し、止まり続ければ判定器の停止として知らせる。この間も差分だけの通知は抑えたまま
+- 動画の自動判定（`--video-review`）を使う監視が、起動時に主の判定器を確認できない（CLI の更新で設定のモデルが消えた、ログインが切れたなど）と終了し、監視ごと止まっていたのを直した。理由をログに残して監視は起動し、`review.fallback` の予備から判定を始める。予備も使えなければ主の判定器を確かめ直し、止まり続ければ判定器の停止として知らせる。この間も差分だけの通知は抑えたまま（#376）
 
 ## [1.8.1] - 2026-12-01
 
@@ -241,7 +243,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.8.1...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.8.2...HEAD
+[1.8.2]: https://github.com/ysakae/poop-detector/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/ysakae/poop-detector/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/ysakae/poop-detector/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/ysakae/poop-detector/compare/v1.6.0...v1.7.0
