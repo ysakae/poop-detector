@@ -160,12 +160,20 @@ def mixed_ledger(tmp_path):
     labeled = store.record(image, 0.1, None, 1)
     store.classify(labeled, "urine")
     store.record(image, 0.1, None, 1)  # 動画のない検知
+    false_alarm = store.record(image, 0.1, None, 1)
+    store.update(false_alarm, feedback=0)
     clips = ClipStore(tmp_path)
+    manual = "manual-event"
+    with clips.connect() as db:
+        db.execute(
+            "INSERT INTO events (id, timestamp, kind, feedback) VALUES (?, ?, 'MANUAL', 1)",
+            (manual, "2026-11-15T00:00:00+00:00"),
+        )
     combos = itertools.product(
         ("ready", "encoding", "removed"),
         (None, "none", "feces"),
         ("detected", "manual", "dog_exit", "outside_stay"),
-        (None, waiting, labeled, "missing-event"),
+        (None, waiting, labeled, false_alarm, manual, "missing-event"),
         (None, "urine", "none"),
         (False, True),
     )
@@ -201,6 +209,8 @@ def test_review_items_match_the_full_ledger_without_reading_every_clip(tmp_path,
         raise AssertionError("確認待ちを求めるのに動画の台帳の全行を読んだ")
 
     monkeypatch.setattr(ClipStore, "list", read_everything)
+    # 検知も、確認待ちに関わるもの（未ラベルの差分検知）だけを読む。使うほど増えるため。
+    monkeypatch.setattr(Store, "list", read_everything)
     assert review_items(store, clips) == expected
 
 

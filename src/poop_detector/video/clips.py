@@ -325,21 +325,33 @@ class ClipStore:
         外しておらず、検知にひも付くか、発生元が sources か、自動判定が labels）と、
         ひも付く検知を終わらせる動画（ラベルを付けたか外した）だけを選ぶ。
         全画面の確認待ちの件数と更新確認で使うので、動画が数千本あっても軽く保つ。
+
+        検知とは events を結んで絞る。ひも付く検知がラベル済みか手入力の動画は確認待ちに
+        入らないので返さず、検知を終わらせる動画は、ひも付く検知がラベルのない差分検知の
+        ものだけを返す。組み合わせる検知は Store.unlabeled_detections だけでよい。
         """
         source_marks = ",".join("?" * len(sources))
         label_marks = ",".join("?" * len(labels))
         # 文字列に足すのはプレースホルダーの「?」だけで、値はプレースホルダーで渡す。
-        query = f"""SELECT c.id, c.event_id, c.source, c.requested_at, c.status, c.label,
+        columns = """SELECT c.id, c.event_id, c.source, c.requested_at, c.status, c.label,
                 c.scene_signature, a.label AS review_label, a.error AS review_error,
                 a.location AS review_location, a.stool_condition AS review_stool_condition,
                 d.clip_id IS NOT NULL AS review_dismissed
             FROM clips c LEFT JOIN video_assessments a ON a.clip_id=c.id
-            LEFT JOIN review_dismissals d ON d.clip_id=c.id
-            WHERE (c.status='ready' AND c.label IS NULL AND d.clip_id IS NULL
-                   AND (c.event_id IS NOT NULL OR c.source IN ({source_marks})
-                        OR a.label IN ({label_marks})))
-               OR (c.event_id IS NOT NULL AND (c.label IS NOT NULL OR d.clip_id IS NOT NULL))
-            ORDER BY c.requested_at DESC"""  # noqa: S608
+            LEFT JOIN review_dismissals d ON d.clip_id=c.id"""
+        # 2つの条件は重ならない（ラベルがなく外していない動画と、ラベルを付けたか外した動画）。
+        # OR でつなぐと台帳全体を走査するので、UNION ALL に分けてそれぞれの索引を使う
+        # （後半は版49の clips_by_event）。
+        query = f"""{columns}
+            WHERE c.status='ready' AND c.label IS NULL AND d.clip_id IS NULL
+              AND (c.event_id IS NOT NULL OR c.source IN ({source_marks})
+                   OR a.label IN ({label_marks}))
+              AND NOT EXISTS (SELECT 1 FROM events e WHERE e.id=c.event_id
+                              AND NOT (e.kind='SUSPECTED' AND e.feedback IS NULL))
+            UNION ALL {columns}
+            WHERE (c.label IS NOT NULL OR d.clip_id IS NOT NULL)
+              AND c.event_id IN (SELECT id FROM events WHERE kind='SUSPECTED' AND feedback IS NULL)
+            ORDER BY requested_at DESC"""  # noqa: S608
         with self.connect() as db:
             return [dict(row) for row in db.execute(query, [*sources, *labels])]
 
