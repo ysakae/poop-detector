@@ -129,13 +129,10 @@ def gather(root: str | Path, store: Store, first: date, last: date) -> dict[date
 def _sleep(sleep: SleepStore, first: date, last: date, result: dict[date, DayValues]) -> None:
     asleep: dict[date, int] = {}
     observed: dict[date, int] = {}
-    for record in sleep.minutes(_midnight(first), _midnight(last + timedelta(days=1))):
-        if record.state == "unknown":
-            continue
-        day = record.minute.astimezone().date()
-        observed[day] = observed.get(day, 0) + 1
-        if record.state == "asleep":
-            asleep[day] = asleep.get(day, 0) + 1
+    hours = sleep.local_hours(_midnight(first), _midnight(last + timedelta(days=1)))
+    for (day, _hour), (hour_asleep, hour_observed, _daytime) in hours.items():
+        observed[day] = observed.get(day, 0) + hour_observed
+        asleep[day] = asleep.get(day, 0) + hour_asleep
     for day, minutes in observed.items():
         if day in result and minutes >= SLEEP_COVERAGE * DAY_MINUTES:
             result[day]["sleep"] = asleep.get(day, 0)

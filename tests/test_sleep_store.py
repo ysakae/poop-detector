@@ -40,3 +40,41 @@ def test_detection_hours_accumulate(tmp_path):
     store.add_detection(hour, 10, 4)
     store.add_detection(hour, 5, 5)
     assert store.detection_hours(hour, hour + timedelta(hours=1)) == {hour: (15, 9)}
+
+
+def _python_hours(store, start, end, daytime):
+    """分の記録を Python で現地の（日, 時）ごとに数える（SQL の集計と比べる基準）。"""
+    totals = {}
+    for record in store.minutes(start, end):
+        if record.state == "unknown":
+            continue
+        local = record.minute.astimezone()
+        asleep, observed, day_asleep = totals.get((local.date(), local.hour), (0, 0, 0))
+        is_asleep = record.state == "asleep"
+        in_day = is_asleep and daytime[0] <= local.time() < daytime[1]
+        totals[(local.date(), local.hour)] = (asleep + is_asleep, observed + 1, day_asleep + in_day)
+    return totals
+
+
+@pytest.mark.parametrize("zone", ["Asia/Tokyo", "Europe/London", "Australia/Lord_Howe"])
+def test_local_hours_match_counting_each_minute(tmp_path, monkeypatch, zone):
+    # 睡眠の画面・ホーム・いつもとの違いは数週間分の分の記録を数える。SQL でまとめても、
+    # 夏時間の切り替え（30分ずれる地域も）をまたいで、分ごとに数えたときと同じになる。
+    import time as clock
+    from datetime import time
+
+    monkeypatch.setenv("TZ", zone)
+    clock.tzset()
+    store = SleepStore(events_database(tmp_path))
+    start = datetime(2026, 3, 25, tzinfo=UTC)
+    states = ["asleep", "awake", "absent", "unknown"]
+    store.write_minutes(
+        [
+            MinuteRecord(start + timedelta(minutes=i), states[(i * 7 + i // 97) % 4], 60.0)
+            for i in range(0, 60 * 24 * 21, 3)
+        ]
+    )
+    daytime = (time(9, 7), time(17, 52))
+    begin, end = start + timedelta(hours=5), start + timedelta(days=20)
+    expected = _python_hours(store, begin, end, daytime)
+    assert store.local_hours(begin, end, daytime) == expected
