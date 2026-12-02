@@ -259,3 +259,22 @@ def test_trend_watch_notifies_through_the_gui_watch(tmp_path, monkeypatch):
     with trend_watch(off, notifier):
         pass
     assert len(notifier.sent) == 1
+
+
+def test_gather_does_not_read_each_minute(tmp_path, monkeypatch):
+    # ホームといつもとの違いの画面は、数週間分の睡眠を日ごとに数える。SQL でまとめて受け取る。
+    store = Store(tmp_path)
+    sleep = SleepStore(store.database)
+    start = local(DAY, 0)
+    sleep.write_minutes(
+        [
+            MinuteRecord(start + timedelta(minutes=i), "asleep" if i < 600 else "awake", 60)
+            for i in range(1440)
+        ]
+    )
+
+    def each_minute(*_args, **_kwargs):
+        raise AssertionError("分の記録を1件ずつ読んだ")
+
+    monkeypatch.setattr(SleepStore, "minutes", each_minute)
+    assert gather(tmp_path, store, DAY, DAY)[DAY]["sleep"] == 600

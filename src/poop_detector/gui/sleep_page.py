@@ -110,16 +110,14 @@ def sleep_view(
     asleep: dict[tuple[date, int], int] = {}
     observed: dict[tuple[date, int], int] = {}
     daytime_asleep: dict[date, int] = {}
-    for record in store.minutes(_local_midnight(read_from), end):
-        if record.state == "unknown":
-            continue
-        local = record.minute.astimezone()
-        key = (local.date(), local.hour)
-        observed[key] = observed.get(key, 0) + 1
-        if record.state == "asleep":
-            asleep[key] = asleep.get(key, 0) + 1
-            if daytime[0] <= local.time() < daytime[1]:
-                daytime_asleep[key[0]] = daytime_asleep.get(key[0], 0) + 1
+    # 35日分（5万分あまり）を数えるので、分ごとに読まず SQL でまとめて受け取る。
+    hours = store.local_hours(_local_midnight(read_from), end, daytime)
+    for key, (hour_asleep, hour_observed, hour_daytime) in hours.items():
+        observed[key] = hour_observed
+        if hour_asleep:
+            asleep[key] = hour_asleep
+        if hour_daytime:
+            daytime_asleep[key[0]] = daytime_asleep.get(key[0], 0) + hour_daytime
     ratios: dict[tuple[date, int], float] = {}
     shown_from = _local_midnight(days[0])
     for hour, (present, detected) in store.detection_hours(shown_from, end).items():

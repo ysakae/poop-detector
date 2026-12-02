@@ -116,6 +116,7 @@ GUI は `poop-detector gui` で単独起動できます。`poop-detector run --g
 - 静止の途中の動きは、`STIR_RECOVERY_SECONDS`（60秒）続けて静止するまで合算します。
 - 判定できない観測（`unknown`）は静止の連続を切ります。
 - トレーの交換中は拡張にフレームが届かないので、`commands/run.py` の `_TrayExchange` が新しいシーンを反映したときに `interrupt` で連続を切ります。
+- 睡眠の画面（35日分）・ホームといつもとの違い（数週間分）は、分の記録を1件ずつ読まず、`SleepStore.local_hours` が SQL で現地の（日, 時）ごとにまとめた分数を受け取ります。現地の時刻は Python の `astimezone` と同じプロセスのタイムゾーンで決め、範囲を時差が一定の区間（`_offset_segments`。UTC の15分の区切り）に分けて、区間ごとに時差を秒で足します。時刻の解釈は1行1回で、`unixepoch` は SQLite 3.38 より前にないので `julianday` から求めます。夏時間の切り替えをまたいでも、分ごとに数えたときと同じ結果になります（`tests/test_sleep_store.py`）。
 
 ## 検知の考え方（変更時に壊しやすい不変条件）
 

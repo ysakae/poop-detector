@@ -308,3 +308,17 @@ def test_daytime_falls_back_to_default_when_config_is_broken(tmp_path):
     path = tmp_path / "config.yaml"
     path.write_text("sleep:\n  daytime: 22:00-06:00\n")
     assert _daytime(SimpleNamespace(config_path=path)) == DAYTIME
+
+
+def test_sleep_view_does_not_read_each_minute(tmp_path, monkeypatch):
+    # 普段との比較のため35日分（5万分あまり）を読むので、分の記録は SQL でまとめて受け取る。
+    store = make(tmp_path)
+    fill_hour(store, DAY, 10, 30)
+    put(store, DAY, 9, 0, 20, "asleep")
+    expected = sleep_view(store, DAY, 7, DAYTIME)
+
+    def each_minute(*_args, **_kwargs):
+        raise AssertionError("分の記録を1件ずつ読んだ")
+
+    monkeypatch.setattr(SleepStore, "minutes", each_minute)
+    assert sleep_view(store, DAY, 7, DAYTIME) == expected
