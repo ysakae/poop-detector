@@ -940,6 +940,17 @@ def migrate_to_v48(db: sqlite3.Connection) -> None:
     db.execute("CREATE INDEX IF NOT EXISTS clips_by_path ON clips(path)")
 
 
+def migrate_to_v49(db: sqlite3.Connection) -> None:
+    """動画にひも付く検知の ID に索引を付ける。
+
+    確認待ちの件数（ClipStore.review_candidates）はすべての画面で求め、ラベルのない検知に
+    ひも付く動画を event_id で探す。索引がないと動画1本ごとに台帳全体を読み直していた。
+    """
+    db.execute(
+        "CREATE INDEX IF NOT EXISTS clips_by_event ON clips(event_id) WHERE event_id IS NOT NULL"
+    )
+
+
 # MIGRATIONS[i] は版 i から版 i+1 への移行。末尾に足していく。
 MIGRATIONS: Sequence[Callable[[sqlite3.Connection], None]] = (
     migrate_to_v1,
@@ -990,6 +1001,7 @@ MIGRATIONS: Sequence[Callable[[sqlite3.Connection], None]] = (
     migrate_to_v46,
     migrate_to_v47,
     migrate_to_v48,
+    migrate_to_v49,
 )
 LATEST_VERSION = len(MIGRATIONS)
 

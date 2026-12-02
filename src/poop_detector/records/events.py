@@ -169,6 +169,16 @@ class Store:
     def list(self) -> list[EventRow]:
         return self._rows(f"{self._SELECT} ORDER BY timestamp")
 
+    def unlabeled_detections(self) -> builtins.list[EventRow]:
+        """ラベルのない差分検知（確認待ちに入りうる検知）だけを時刻順に返す。
+
+        確認待ちの件数はすべての画面と5秒ごとの更新確認で求めるので、使うほど増える
+        検知の全件（list）は読まない。
+        """
+        return self._rows(
+            f"{self._SELECT} WHERE e.kind='SUSPECTED' AND e.feedback IS NULL ORDER BY timestamp"
+        )
+
     # list メソッドと名前が重なるため、組み込みの list は builtins から参照する。
     def records(self) -> builtins.list[EventRow]:
         """排泄と確定した記録を、実際の開始時刻の順に返す。"""

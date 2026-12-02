@@ -79,7 +79,7 @@ source = ["poop_detector"]
 [tool.coverage.report]
 # 常時監視の書き込みを減らすテストを追加したときのローカル実測は95.68%。
 precision = 2
-fail_under = 95.80
+fail_under = 95.81
 show_missing = true
 skip_covered = true
 [tool.mypy]

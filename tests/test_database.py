@@ -1015,3 +1015,27 @@ def test_v47_database_keeps_clips_and_indexes_their_path(tmp_path):
         )
         assert "SCAN other" not in plan
         assert "clips_by_path" in plan
+
+
+def test_v48_database_keeps_clips_and_indexes_their_detection(tmp_path):
+    # 確認待ちの件数は全画面で求め、ラベルのない検知にひも付く動画を event_id で探す。
+    # 索引がないと、動画が増えるほど台帳全体を読み直すことになる。
+    path = tmp_path / "clip-event.sqlite3"
+    with sqlite3.connect(path) as db:
+        for migration in MIGRATIONS[:48]:
+            migration(db)
+        db.execute("PRAGMA user_version = 48")
+        db.execute(
+            "INSERT INTO clips (id, event_id, requested_at, status) "
+            "VALUES ('clip', 'event', '2026-12-03T00:00:00+00:00', 'ready')"
+        )
+    with Database(path).connect() as db:
+        assert schema_version(db) == LATEST_VERSION
+        assert tuple(db.execute("SELECT id, event_id FROM clips").fetchone()) == ("clip", "event")
+        plan = " ".join(
+            row[3]
+            for row in db.execute(
+                "EXPLAIN QUERY PLAN SELECT id FROM clips WHERE event_id=?", ("e",)
+            )
+        )
+        assert "clips_by_event" in plan
