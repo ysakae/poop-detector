@@ -189,3 +189,65 @@ def test_weight_chart_without_feedings_has_no_intake_panel(gui):
     save_weight(store.database, "", date(2024, 3, 1), 1500, "")
     html = request(server, "GET", "/weight")[1].decode()
     assert 'class="intake-panel"' not in html
+
+
+def _long_history(database, today, days=400):
+    """3日ごとの測定と毎日の給餌を days 日分入れる（1年あまり使ったときの量）。"""
+    from datetime import datetime, time, timedelta
+
+    from poop_detector.records.care import CareEntry, save_entry
+    from poop_detector.records.foods import save_food
+
+    save_food(database, name="フード", kcal_dk=4000, source_url="", user_id="u")
+    for offset in range(days, 0, -1):
+        day = today - timedelta(days=offset)
+        if offset % 3 == 0:
+            save_weight(database, "", day, 3000 + offset, "")
+        at = datetime.combine(day, time(8)).astimezone()
+        save_entry(database, CareEntry("", at, "feeding", "u", "", "フード", 600))
+
+
+def _points(html):
+    return re.findall(r'<g class="weight-data-point" transform', html)
+
+
+def _bars(html):
+    return re.findall(r'<g class="weight-data-point intake-day"', html)
+
+
+def test_weight_chart_shows_the_chosen_period(gui):
+    # 1年分の毎日の棒と全測定を並べると、画面が300KB を超えて遅かった。既定は直近90日。
+    from poop_detector.timezones import local_today
+
+    server, store, _ = gui
+    today = local_today()
+    _long_history(store.database, today)
+    html = request(server, "GET", "/weight")[1].decode()
+    # 期間は、最後の測定（3日前）からさかのぼる。
+    assert len(_points(html)) == len([d for d in range(3, 401, 3) if d <= 3 + 89])
+    assert len(_bars(html)) <= 90
+    assert len(html) < 120_000
+    # 表も同じ期間の測定だけを並べる。最新の体重と前回比は全期間から求める。
+    assert html.count('href="/weight?id=') == len(_points(html))
+    assert "前回比" in html
+    for value, shown in (("30", 30), ("365", 365), ("all", 400), ("bogus", 90)):
+        page = request(server, "GET", f"/weight?days={value}")[1].decode()
+        expected = [d for d in range(3, 401, 3) if d <= 3 + shown - 1]
+        assert len(_points(page)) == len(expected), value
+    selector = re.search(r'<select name="days">(.*?)</select>', html, re.S)[1]
+    assert re.findall(r'<option value="([^"]+)"', selector) == ["30", "90", "365", "all"]
+    assert '<option value="90" selected>' in selector
+    # 期間の外の測定も、訂正の画面で開ける。
+    old = re.findall(
+        r'href="/weight\?id=([a-f0-9]+)"', request(server, "GET", "/weight?days=all")[1].decode()
+    )[-1]
+    assert str(3000 + 399) in request(server, "GET", f"/weight?id={old}")[1].decode()
+
+
+def test_weight_chart_reaches_back_to_the_last_measurement(gui):
+    # しばらく測っていなくても、最後の測定から期間の分をさかのぼって見せる（空にしない）。
+    server, store, _ = gui
+    for day, grams in (("2024-01-05", 2000), ("2024-02-20", 2500), ("2024-03-01", 2600)):
+        save_weight(store.database, "", date.fromisoformat(day), grams, "")
+    html = request(server, "GET", "/weight?days=30")[1].decode()
+    assert len(_points(html)) == 2

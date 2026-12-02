@@ -19,6 +19,11 @@
 {% if latest %}
 <div class="stats">{{ stat("体重", "{:,}".format(latest.grams), "g", "weight") }}</div>
 <p class="note">{{ latest.day }}{% if age is not none %}、{{ age }}週{% endif %} {% if change is not none %}{{ chip("前回比 " ~ "{:+,}".format(change) ~ " g", "off") }}{% endif %}</p>
+<form action="/weight" method="get" class="toolbar field-toolbar"><label>期間<select name="days">
+{%- for value, text in periods -%}
+<option value="{{ value }}"{% if value == period %} selected{% endif %}>{{ text }}</option>
+{%- endfor -%}
+</select></label><button class="secondary">表示</button></form>
 {% include "_weight_chart.html" %}
 <table class="weight-table"><thead><tr><th>測定日</th><th>体重</th><th>メモ</th><th>操作</th></tr></thead>
 <tbody>{% for row in rows %}<tr><td>{{ row.day }}</td><td>{{ "{:,}".format(row.grams) }} g</td><td>{{ row.note }}</td><td><a href="/weight?id={{ row.id }}">訂正</a></td></tr>{% endfor %}</tbody></table>
