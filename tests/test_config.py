@@ -97,6 +97,7 @@ def test_example_config_has_every_setting_and_loads_without_warnings(caplog):
         ("camera: {fps: 0}\n", r"camera.fps は0 より大きい数.*値: 0"),
         ("clips: {before_seconds: 400}\n", r"clips.before_seconds は0〜300 の数"),
         ("clips: {max_width: 100}\n", r"clips.max_width は160〜3840 の整数"),
+        ("sheet: {mischief_seconds: 5}\n", r"sheet.mischief_seconds は10〜600 の整数"),
         ("dog: {confidence: 1}\n", r"dog.confidence は0 より大きく 1 未満"),
         ("dog: {fps: 0.5, exit_seconds: 2}\n", r"dog.exit_seconds は 2 / dog.fps（4秒）以上"),
         ("features: {video_review: yes-please}\n", r"features.video_review はtrue または false"),

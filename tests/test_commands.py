@@ -70,6 +70,10 @@ def test_activity_map_and_outside_detection_turn_on_dog_detection():
     assert check_monitor_features(Config()).dog_enabled is False
 
 
+def test_sheet_mischief_enables_dog_detection():
+    assert check_monitor_features(Config(sheet_mischief=True)).dog_enabled is True
+
+
 def test_context_paths_follow_data_dir(tmp_path):
     context = CommandContext(Config(data_dir=str(tmp_path)))
     assert context.scene.roi_path == tmp_path / "roi.json"
