@@ -118,6 +118,8 @@ class SleepStore:
             for begin, finish, offset in _offset_segments(start, end):
                 # 時刻の解釈は1行1回にする（strftime を何度も呼ぶと数倍遅い）。unixepoch は
                 # SQLite 3.38 より前にないので、julianday から1970年からの秒を求める。
+                # SQLite はサブクエリを外の集計に展開すると local を使う箇所ごとに解釈し直す
+                # ので、LIMIT -1 で展開を止める。
                 rows = db.execute(
                     """SELECT local / 3600, SUM(asleep), COUNT(*),
                         SUM(asleep AND (local - :day_from) % 86400 < :day_length)
@@ -125,7 +127,8 @@ class SleepStore:
                                  + :offset AS local,
                                  state = 'asleep' AS asleep
                           FROM sleep_minutes
-                          WHERE minute >= :begin AND minute < :finish AND state != 'unknown')
+                          WHERE minute >= :begin AND minute < :finish AND state != 'unknown'
+                          LIMIT -1)
                     GROUP BY local / 3600""",
                     {
                         "offset": offset * 60,
@@ -147,6 +150,20 @@ class SleepStore:
                         before[2] + (daytime_asleep if daytime else 0),
                     )
         return totals
+
+    def states(self, start: datetime, end: datetime) -> list[tuple[int, SleepState]]:
+        """start <= minute < end の unknown 以外の記録を、時刻順に（1970年からの分, 状態）で返す。
+
+        夜の一覧と比較は何夜分も数えるので、時刻を Python で1件ずつ解釈せず SQL で整数にする。
+        """
+        with self.database.connect() as db:
+            rows = db.execute(
+                """SELECT CAST(ROUND((julianday(minute) - 2440587.5) * 1440) AS INTEGER), state
+                FROM sleep_minutes
+                WHERE minute >= ? AND minute < ? AND state != 'unknown' ORDER BY minute""",
+                (_stamp(start), _stamp(end)),
+            ).fetchall()
+        return [(int(m), s) for m, s in rows]
 
     def detection_hours(
         self, start: datetime, end: datetime
