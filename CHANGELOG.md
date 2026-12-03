@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-03
+
+### 変更
+
+- 管理 › 判定器とモデルの使用量の集計で、呼び出しの時刻の変換を1行あたり8回から1回にした。1年分の記録で、画面が約61ms から約51ms になる（#389）
+- 夜のまとめの数字を、睡眠の記録を1分ずつ読まず、SQL で分の番号にして受け取るようにした。夜と留守中のまとめの年表は、その区間の検知と動画だけを読む。睡眠の時間ごとの集計でも、時刻の変換を1行あたり3回から1回にした。1年分の記録で、夜のまとめの詳細が約318ms から約58ms、睡眠の画面が約93ms から約72ms になる（#390）
+- 動画の画面で、記録として確定する候補を探すときに検知の全件を読まず、動画の前後だけを読むようにした。1年分の記録で、画面が約86ms から約60ms になる（#391）
+- ホームのシートの汚れの状態で、汚れの測定を全件読まず、直近の測定だけを読むようにした（#392）
+
 ## [1.10.0] - 2026-12-03
 
 ### 追加
@@ -267,7 +276,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.10.1...HEAD
+[1.10.1]: https://github.com/ysakae/poop-detector/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/ysakae/poop-detector/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/ysakae/poop-detector/compare/v1.8.3...v1.9.0
 [1.8.3]: https://github.com/ysakae/poop-detector/compare/v1.8.2...v1.8.3
