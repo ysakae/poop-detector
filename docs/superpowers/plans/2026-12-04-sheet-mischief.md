@@ -54,7 +54,7 @@ def test_sheet_mischief_enables_dog_detection():
 `tests/test_config.py` の範囲のエラーの parametrize に1行足す:
 
 ```python
-("sheet: {mischief_seconds: 5}\n", r"sheet.mischief_seconds は10〜600 の整数"),
+(("sheet: {mischief_seconds: 5}\n", r"sheet.mischief_seconds は10〜600 の整数"),)
 ```
 
 - [ ] **Step 2: 失敗を確かめる**
@@ -102,7 +102,10 @@ def test_mischief_message_asks_to_check_the_sheet():
     notifier = Messages()
     assert notifier.send_sheet_mischief()
     message, path = notifier.messages[0]
-    assert message == "ポチのトイレのシートが荒らされたようです。誤食しないよう、シートを確認してください。"
+    assert (
+        message
+        == "ポチのトイレのシートが荒らされたようです。誤食しないよう、シートを確認してください。"
+    )
     assert path == "/"
 ```
 
@@ -144,11 +147,14 @@ START_WINDOW = 30.0
 RESET_SECONDS = 30.0
 RETRY_SECONDS = 60.0
 
+
 class MischiefNotifier(Protocol):
     def send_sheet_mischief(self) -> bool: ...
 
+
 class DogStateSource(Protocol):
-    state: DogState | None   # DogExtension がこれを満たす
+    state: DogState | None  # DogExtension がこれを満たす
+
 
 class SheetMischiefExtension(MonitorExtension):
     def __init__(self, dog: DogStateSource, config: Config, notifier: MischiefNotifier) -> None: ...
@@ -263,16 +269,24 @@ git commit -m "feat: トレーを見失い続けたらシートのイタズラ�
 
 ```python
 def test_standard_extensions_add_mischief_after_dog(tmp_path):
-    config = Config(data_dir=str(tmp_path), sheet_mischief=True, sheet_enabled=False,
-                    digest_enabled=False, night_enabled=False)
-    built = standard_extensions(ROI(0, 0, 1, 1), FRAME, config, Notifier(), None,
-                                dog_observer=FakeObserver())
+    config = Config(
+        data_dir=str(tmp_path),
+        sheet_mischief=True,
+        sheet_enabled=False,
+        digest_enabled=False,
+        night_enabled=False,
+    )
+    built = standard_extensions(
+        ROI(0, 0, 1, 1), FRAME, config, Notifier(), None, dog_observer=FakeObserver()
+    )
     kinds = [type(e).__name__ for e in built]
     assert kinds.index("SheetMischiefExtension") == kinds.index("DogExtension") + 1
     assert built[kinds.index("SheetMischiefExtension")].dog is built[kinds.index("DogExtension")]
 
-def test_standard_extensions_skip_mischief_by_default(tmp_path):
-    ...  # sheet_mischief=False なら SheetMischiefExtension がない
+
+def test_standard_extensions_skip_mischief_by_default(
+    tmp_path,
+): ...  # sheet_mischief=False なら SheetMischiefExtension がない
 ```
 
 `FakeObserver` は `DogObserver` の代わりの最小の偽物（`DogExtension` の生成に足りればよい。既存テストに偽物があれば使う）。
