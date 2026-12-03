@@ -12,8 +12,11 @@ from poop_detector.features.night import (
     NightNotices,
     night_id,
     night_of,
+    night_records,
+    night_summary,
     night_window,
     parse_hours,
+    sleep_deviation,
     sleep_summary,
 )
 from poop_detector.features.sleep_store import MinuteRecord, SleepStore
@@ -85,6 +88,44 @@ def test_sleep_summary_without_records():
     summary = sleep_summary([])
     assert (summary.asleep_minutes, summary.awakenings, summary.longest_minutes) == (0, 0, 0)
     assert summary.observed_minutes == 0
+
+
+def test_night_summary_reads_states_and_matches_the_minutes(tmp_path):
+    # 一覧と比較は何夜分も数えるので、分の記録を1件ずつ解釈せずに同じ数字を求める。
+    store = Store(tmp_path)
+    start = local(NIGHT, 21, 50)
+    states = (
+        ["awake"] * 25
+        + ["asleep"] * 90
+        + ["unknown"] * 4
+        + ["awake"] * 12
+        + ["asleep"] * 150
+        + ["absent"] * 7
+        + ["awake"] * 2
+        + ["asleep"] * 200
+        + ["awake"] * 40
+    )
+    SleepStore(store.database).write_minutes(minutes(start, states))
+
+    summary = night_summary(store, NIGHT, HOURS)
+
+    assert summary == sleep_summary(night_records(store, NIGHT, HOURS))
+    assert summary.awakenings == 2
+    assert night_summary(store, NIGHT - timedelta(days=1), HOURS) == sleep_summary([])
+
+
+def test_night_numbers_do_not_read_each_minute(tmp_path, monkeypatch):
+    store = Store(tmp_path)
+    for offset in range(3):
+        sleep_night(store, NIGHT - timedelta(days=offset))
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("分の記録を1件ずつ読んだ")
+
+    monkeypatch.setattr(SleepStore, "minutes", refuse)
+    assert sleep_deviation(store, NIGHT, HOURS) is None
+    morning = local(NIGHT + timedelta(days=1), 8)
+    assert NightNotices(store.database).notify(store, HOURS, morning, Notifier()) == NIGHT
 
 
 # --- 静止画 ---
@@ -219,7 +260,14 @@ def test_night_pages_show_numbers_timeline_and_home_link(gui, monkeypatch):
     for minute in range(3):
         snapshots.save(night_id(night), FRAME, local(night, 23) + timedelta(minutes=minute))
     cookie = login(server, role="member")
-    status, _, body = exchange(server, "GET", "/night", headers=cookie, auth=False)
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("分の記録を1件ずつ読んだ")
+
+    # 14夜分を並べる一覧は、分の記録を1件ずつ読まない（まとめの年表は1夜分だけ読む）。
+    with monkeypatch.context() as patch:
+        patch.setattr(SleepStore, "minutes", refuse)
+        status, _, body = exchange(server, "GET", "/night", headers=cookie, auth=False)
     assert status == 200
     assert f"/night?day={night.isoformat()}" in body.decode()
     status, _, body = exchange(

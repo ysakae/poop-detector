@@ -78,3 +78,50 @@ def test_local_hours_match_counting_each_minute(tmp_path, monkeypatch, zone):
     begin, end = start + timedelta(hours=5), start + timedelta(days=20)
     expected = _python_hours(store, begin, end, daytime)
     assert store.local_hours(begin, end, daytime) == expected
+
+
+def test_local_hours_read_each_time_once_per_minute(tmp_path, monkeypatch):
+    # 時刻の解釈は1行1回にする（SQLite はサブクエリを展開すると、使った箇所ごとに解釈し直す）。
+    import sqlite3
+
+    store = SleepStore(events_database(tmp_path))
+    start = datetime(2026, 3, 25, tzinfo=UTC)
+    store.write_minutes(
+        [MinuteRecord(start + timedelta(minutes=i), "asleep", 60.0) for i in range(120)]
+    )
+    calls = []
+    connect = sqlite3.connect
+
+    def counting(*args, **kwargs):
+        db = connect(*args, **kwargs)
+
+        def julianday(value):
+            calls.append(value)
+            return connect(":memory:").execute("SELECT julianday(?)", (value,)).fetchone()[0]
+
+        db.create_function("julianday", 1, julianday, deterministic=True)
+        return db
+
+    monkeypatch.setattr(sqlite3, "connect", counting)
+
+    totals = store.local_hours(start, start + timedelta(hours=2))
+
+    assert sum(asleep for asleep, _, _ in totals.values()) == 120
+    assert len(calls) <= 120 + 10
+
+
+def test_states_are_minutes_since_epoch_without_unknown(tmp_path):
+    store = SleepStore(events_database(tmp_path))
+    start = datetime(2026, 3, 25, 1, 2, tzinfo=UTC)
+    store.write_minutes(
+        [
+            MinuteRecord(start + timedelta(minutes=i), state, 60.0)
+            for i, state in enumerate(["asleep", "unknown", "awake", "absent"])
+        ]
+    )
+    base = int(start.timestamp()) // 60
+
+    assert store.states(start, start + timedelta(minutes=3)) == [
+        (base, "asleep"),
+        (base + 2, "awake"),
+    ]

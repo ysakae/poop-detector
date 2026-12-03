@@ -11,10 +11,9 @@ from ..features.night import (
     latest_night,
     length_text,
     night_id,
-    night_records,
+    night_summary,
     night_window,
     sleep_deviation,
-    sleep_summary,
 )
 from ..timezones import local_now
 from .clip_pages import SOURCES
@@ -48,7 +47,7 @@ def _timeline(app: "GuiApp", night: date, hours: str) -> list[TimelineItem]:
     start, end = night_window(night, hours)
     content = collect(app.store, app.clips, app.root, start, end, SOURCES)
     items = [timeline_item(entry) for entry in content.entries]
-    summary = sleep_summary(night_records(app.store, night, hours))
+    summary = night_summary(app.store, night, hours)
     for begin, finish in summary.awake_spans:
         minutes = round((finish - begin).total_seconds() / 60)
         items.append(
@@ -62,7 +61,7 @@ def _timeline(app: "GuiApp", night: date, hours: str) -> list[TimelineItem]:
 
 def _detail(app: "GuiApp", night: date, hours: str) -> dict[str, Any]:
     start, end = night_window(night, hours)
-    summary = sleep_summary(night_records(app.store, night, hours))
+    summary = night_summary(app.store, night, hours)
     unusual = sleep_deviation(app.store, night, hours)
     return {
         "night": night,
@@ -106,7 +105,7 @@ def night_page(handler: "Handler", query: Query) -> None:
     nights = []
     for offset in range(SHOWN_NIGHTS):
         night = last - timedelta(days=offset)
-        summary = sleep_summary(night_records(app.store, night, hours))
+        summary = night_summary(app.store, night, hours)
         nights.append(
             {
                 "night": night,
