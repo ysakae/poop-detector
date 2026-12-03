@@ -92,3 +92,30 @@ def test_clip_filters_wrap_instead_of_hiding_the_current_one():
     rule = re.search(r"\.filter-menu ul\{([^}]*)\}", style)
     assert rule
     assert "flex-wrap:wrap" in rule[1]
+
+
+def test_one_event_pages_do_not_read_every_event(gui, monkeypatch):
+    """記録の詳細・検知の画像・ラベルの保存・確認待ちの次の件は、検知を全件読まない。
+
+    確認待ちの画面はサムネイルを1ページ最大100枚出し、1枚ごとに全件を読むと遅くなる。
+    """
+    from poop_detector.gui.review_queue import item_time
+    from poop_detector.records.events import Store
+
+    server, store, event_id = gui
+    timestamp = store.get(event_id)["timestamp"]
+
+    def refuse(_self):
+        raise AssertionError("検知を全件読んだ")
+
+    monkeypatch.setattr(Store, "list", refuse)
+    assert "<h2>記録の詳細</h2>" in text(server, f"/records/events?id={event_id}")
+    status, headers, _ = exchange(server, "GET", f"/image?id={event_id}")
+    assert status == 200
+    assert headers["Content-Type"] == "image/jpeg"
+    assert item_time(store, ClipStore(server.app.root), f"event:{event_id}") == timestamp
+    fields = {"id": event_id, "label": "false", "csrf": csrf_token(server)}
+    headers = {"Content-Type": "application/x-www-form-urlencoded"}
+    status, _, _ = exchange(server, "POST", "/save", urlencode(fields), headers)
+    assert status == 303
+    assert store.get(event_id)["feedback"] == 0

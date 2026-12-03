@@ -51,10 +51,8 @@ def feedback(args: argparse.Namespace, context: CommandContext) -> int:
         for key, value in [("start", args.start), ("end", args.end), ("note", args.note)]
         if value is not None
     }
-    existing = next(
-        (row["excretion_type"] for row in store.list() if row["id"] == args.event_id),
-        "unspecified",
-    )
+    found = store.get(args.event_id)
+    existing = found["excretion_type"] if found else "unspecified"
     store.classify(
         args.event_id, (args.type or existing) if args.label == "true" else "false", **values
     )
