@@ -7,6 +7,7 @@ import sqlite3
 import time
 from collections.abc import Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias, TypedDict, cast, get_args
 from uuid import uuid4
@@ -252,6 +253,26 @@ class ClipStore:
             query = f"{self._WITH_ASSESSMENTS} ORDER BY c.requested_at DESC"
         with self.connect() as db:
             return [dict(row) for row in db.execute(query)]
+
+    def ready_between(self, start: datetime, end: datetime) -> "builtins.list[dict[str, Any]]":
+        """start <= 要求の時刻 < end の変換済みの動画を、新しい順に返す。
+
+        要求の時刻は UTC の ISO 8601 で書くので、索引（clips_by_status_time）の文字列の範囲で
+        絞る。ほかの時差で書かれた行も漏らさないよう前後に1日広げ、Python の時刻で比べ直す。
+        """
+        margin = timedelta(days=1)
+        with self.connect() as db:
+            rows = db.execute(
+                """SELECT * FROM clips WHERE status='ready'
+                AND requested_at >= ? AND requested_at < ? ORDER BY requested_at DESC""",
+                (
+                    (start - margin).astimezone(UTC).isoformat(),
+                    (end + margin).astimezone(UTC).isoformat(),
+                ),
+            ).fetchall()
+        return [
+            dict(row) for row in rows if start <= datetime.fromisoformat(row["requested_at"]) < end
+        ]
 
     # 以下の listing_* の where は、呼び出し側の固定の条件式（gui.clip_pages.CLIP_FILTERS）だけを
     # 受け取る。clips の別名は c。値はプレースホルダーで渡す。数千本でも、要る行だけを読む。

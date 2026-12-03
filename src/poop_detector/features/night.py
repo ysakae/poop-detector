@@ -8,13 +8,13 @@
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Protocol
 
 from ..records.database import Database
 from ..records.events import Store, utcnow
 from .daily_trends import USUAL_DAYS, Deviation, deviation
-from .sleep_store import MinuteRecord, SleepStore
+from .sleep_store import MinuteRecord, SleepState, SleepStore
 
 # 起きていた時間がこの分数以上続いたら「起きた」と数える（身じろぎを数えない）。
 AWAKE_MINUTES = 5
@@ -83,35 +83,52 @@ class SleepSummary:
 
 def sleep_summary(records: Sequence[MinuteRecord]) -> SleepSummary:
     """分ごとの睡眠の記録から、夜の数字を求める（副作用のない関数）。"""
-    observed = [r for r in records if r.state != "unknown"]
-    asleep = [r for r in observed if r.state == "asleep"]
+    return summarize_states(
+        [(int(r.minute.timestamp()) // 60, r.state) for r in records if r.state != "unknown"]
+    )
+
+
+def summarize_states(states: Sequence[tuple[int, SleepState]]) -> SleepSummary:
+    """unknown を除いた（1970年からの分, 状態）の時刻順の並びから、夜の数字を求める。"""
+    asleep = [minute for minute, state in states if state == "asleep"]
     if not asleep:
-        return SleepSummary(0, len(observed), 0, 0)
-    first, last = asleep[0].minute, asleep[-1].minute
-    # 眠ってから最後に寝ていた分までの間の、起きていた分のつながり。
-    runs: list[tuple[datetime, datetime]] = []
-    for record in observed:
-        if record.state == "asleep" or not first < record.minute < last:
+        return SleepSummary(0, len(states), 0, 0)
+    first, last = asleep[0], asleep[-1]
+    # 眠ってから最後に寝ていた分までの間の、起きていた分のつながり（[始め, 終わり) の分）。
+    runs: list[list[int]] = []
+    for minute, state in states:
+        if state == "asleep" or not first < minute < last:
             continue
-        end = record.minute + timedelta(minutes=1)
-        if runs and runs[-1][1] == record.minute:
-            runs[-1] = (runs[-1][0], end)
+        if runs and runs[-1][1] == minute:
+            runs[-1][1] = minute + 1
         else:
-            runs.append((record.minute, end))
-    spans = [run for run in runs if run[1] - run[0] >= timedelta(minutes=AWAKE_MINUTES)]
+            runs.append([minute, minute + 1])
+    spans = [(begin, end) for begin, end in runs if end - begin >= AWAKE_MINUTES]
     # いちばん長く続けて寝た時間は、起きたと数えない短い身じろぎをまたいで測る。
-    edges = [first, *[t for span in spans for t in span], last + timedelta(minutes=1)]
-    longest = max(
-        (edges[i + 1] - edges[i] for i in range(0, len(edges) - 1, 2)), default=timedelta()
-    )
+    edges = [first, *[t for span in spans for t in span], last + 1]
+    longest = max((edges[i + 1] - edges[i] for i in range(0, len(edges) - 1, 2)), default=0)
     return SleepSummary(
-        len(asleep), len(observed), len(spans), int(longest.total_seconds() // 60), spans
+        len(asleep),
+        len(states),
+        len(spans),
+        longest,
+        [(_moment(begin), _moment(end)) for begin, end in spans],
     )
+
+
+def _moment(minute: int) -> datetime:
+    return datetime.fromtimestamp(minute * 60, UTC)
 
 
 def night_records(store: Store, night: date, hours: str) -> list[MinuteRecord]:
     begin, finish = night_window(night, hours)
     return SleepStore(store.database).minutes(begin, finish)
+
+
+def night_summary(store: Store, night: date, hours: str) -> SleepSummary:
+    """その夜の数字。sleep_summary(night_records(...)) と同じで、分の記録を1件ずつ解釈しない。"""
+    begin, finish = night_window(night, hours)
+    return summarize_states(SleepStore(store.database).states(begin, finish))
 
 
 def sleep_deviation(store: Store, night: date, hours: str) -> Deviation | None:
@@ -120,7 +137,7 @@ def sleep_deviation(store: Store, night: date, hours: str) -> Deviation | None:
     for offset in range(USUAL_DAYS + 1):
         day = night - timedelta(days=offset)
         begin, finish = night_window(day, hours)
-        summary = sleep_summary(night_records(store, day, hours))
+        summary = night_summary(store, day, hours)
         window = (finish - begin).total_seconds() / 60
         enough = summary.observed_minutes >= NIGHT_COVERAGE * window
         values[day] = summary.asleep_minutes if enough else None
@@ -153,7 +170,7 @@ class NightNotices:
         night = latest_night(now, hours)
         if now - night_window(night, hours)[1] > timedelta(hours=12) or self.notified(night):
             return None
-        summary = sleep_summary(night_records(store, night, hours))
+        summary = night_summary(store, night, hours)
         if summary.observed_minutes == 0:
             return None
         if not notifier.send_night_summary(night, summary.asleep_minutes, summary.awakenings):

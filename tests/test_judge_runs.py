@@ -1,5 +1,6 @@
 """判定器の呼び出しの記録（judge_runs）と、期間別の回数の集計を検証する。"""
 
+import sqlite3
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -193,3 +194,46 @@ def test_trailing_failures_stay_fast_with_many_runs(tmp_path):
     started = time.perf_counter()
     assert runs.trailing_failures() == 3
     assert time.perf_counter() - started < 1
+
+
+def test_usage_reads_each_time_once_per_run(tmp_path, monkeypatch):
+    # 1年分（1万行余り）を数える画面なので、呼び出しの時刻の解釈は1行1回にする。
+    runs = ClipStore(tmp_path).judge_runs
+    for hour in range(40):
+        runs.record("codex", None, "review", failed=hour % 7 == 0, at=at(2026, 11, 13, 0, 0))
+    calls = []
+    connect = sqlite3.connect
+
+    def counting(*args, **kwargs):
+        db = connect(*args, **kwargs)
+
+        def julianday(value):
+            calls.append(value)
+            return connect(":memory:").execute("SELECT julianday(?)", (value,)).fetchone()[0]
+
+        db.create_function("julianday", 1, julianday, deterministic=True)
+        return db
+
+    monkeypatch.setattr(sqlite3, "connect", counting)
+
+    (row,) = runs.usage(NOW)
+
+    assert (row.today, row.last_7_days, row.total, row.failures) == (0, 40, 40, 6)
+    assert len(calls) <= 40 + 10
+
+
+def test_usage_compares_times_written_with_other_offsets(tmp_path):
+    # 版15の移行で写した古い判定の時刻は、UTC 以外の時差で書かれていることがある。
+    runs = ClipStore(tmp_path).judge_runs
+    with runs.connect() as db:
+        db.executemany(
+            "INSERT INTO judge_runs (provider, model, purpose, ran_at, failed) VALUES (?,?,?,?,?)",
+            [
+                ("codex", None, "review", "2026-11-14T00:30:00+09:00", 0),  # 今日の0時半
+                ("codex", None, "review", "2026-11-13T23:30:00+09:00", 0),  # 昨日
+            ],
+        )
+
+    (row,) = runs.usage(NOW)
+
+    assert (row.today, row.total) == (1, 2)

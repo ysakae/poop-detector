@@ -61,7 +61,7 @@ class ClipLabels:
         end = start + timedelta(seconds=clip["duration"] or 0)
         return [
             record
-            for record in self.store.list()
+            for record in self.store.events_near(start - margin, end + margin, clip["event_id"])
             if record["location"] != OUTSIDE_PEN
             if record["id"] == clip["event_id"]
             or (

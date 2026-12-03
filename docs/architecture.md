@@ -116,7 +116,7 @@ GUI は `poop-detector gui` で単独起動できます。`poop-detector run --g
 - 静止の途中の動きは、`STIR_RECOVERY_SECONDS`（60秒）続けて静止するまで合算します。
 - 判定できない観測（`unknown`）は静止の連続を切ります。
 - トレーの交換中は拡張にフレームが届かないので、`commands/run.py` の `_TrayExchange` が新しいシーンを反映したときに `interrupt` で連続を切ります。
-- 睡眠の画面（35日分）・ホームといつもとの違い（数週間分）は、分の記録を1件ずつ読まず、`SleepStore.local_hours` が SQL で現地の（日, 時）ごとにまとめた分数を受け取ります。現地の時刻は Python の `astimezone` と同じプロセスのタイムゾーンで決め、範囲を時差が一定の区間（`_offset_segments`。UTC の15分の区切り）に分けて、区間ごとに時差を秒で足します。時刻の解釈は1行1回で、`unixepoch` は SQLite 3.38 より前にないので `julianday` から求めます。夏時間の切り替えをまたいでも、分ごとに数えたときと同じ結果になります（`tests/test_sleep_store.py`）。
+- 睡眠の画面（35日分）・ホームといつもとの違い（数週間分）は、分の記録を1件ずつ読まず、`SleepStore.local_hours` が SQL で現地の（日, 時）ごとにまとめた分数を受け取ります。現地の時刻は Python の `astimezone` と同じプロセスのタイムゾーンで決め、範囲を時差が一定の区間（`_offset_segments`。UTC の15分の区切り）に分けて、区間ごとに時差を秒で足します。時刻の解釈は1行1回で、`unixepoch` は SQLite 3.38 より前にないので `julianday` から求めます。SQLite はサブクエリを外の集計に展開すると、列を使う箇所ごとに `julianday` を求め直すので、サブクエリに `LIMIT -1` を付けて展開を止めています（判定器の使用量の集計 `JudgeRunLog.usage` も同じ）。夏時間の切り替えをまたいでも、分ごとに数えたときと同じ結果になります（`tests/test_sleep_store.py`）。
 
 ## 検知の考え方（変更時に壊しやすい不変条件）
 
@@ -217,7 +217,7 @@ OpenCV のネットはスレッド間で共有しないので、`ClipScreener` �
 
 ## 夜間のまとめ（`features/night.py`）
 
-夜の区間は表を持たず、`night.hours` から `night_window` が時刻で決めます。夜の名前は始まった日で、静止画は `digest/night-YYYYMMDD/` に置きます（`DigestSnapshots` は外出の区間の ID とこの名前の両方を受け付ける）。`SnapshotExtension` は `snapshot_targets` が返す夜と外出のフォルダーに `save_many` で1回だけ書き、2つ目からはハードリンクで共有します。睡眠の数字は `sleep_summary`（副作用のない関数）が分ごとの睡眠の記録から求め、`sleep_deviation` が前の `USUAL_DAYS` 夜と `daily_trends.deviation` で比べます。年表は留守中のまとめと同じ `digest_timeline.collect` に、起きていた時間帯を足したものです。朝の知らせは GUI のサーバーの見張り（`commands/context.night_watch`）が `NightNotices.notify` を呼び、`night_notices`（版43）に残して同じ夜を繰り返しません。画面は `gui/night_routes.py`（`/night`）です。
+夜の区間は表を持たず、`night.hours` から `night_window` が時刻で決めます。夜の名前は始まった日で、静止画は `digest/night-YYYYMMDD/` に置きます（`DigestSnapshots` は外出の区間の ID とこの名前の両方を受け付ける）。`SnapshotExtension` は `snapshot_targets` が返す夜と外出のフォルダーに `save_many` で1回だけ書き、2つ目からはハードリンクで共有します。睡眠の数字は `summarize_states`（副作用のない関数）が求めます。一覧（14夜分）と比較は `night_summary` で、`SleepStore.states` が SQL で1970年からの分の番号にした状態を受け取り、時刻を Python で1件ずつ解釈しません（`sleep_summary` は分の記録から同じ数字を求める）。`sleep_deviation` が前の `USUAL_DAYS` 夜と `daily_trends.deviation` で比べます。年表は留守中のまとめと同じ `digest_timeline.collect` に、起きていた時間帯を足したものです。`collect` は台帳を全件読まず、検知と記録は `Store.events_between`、動画は `ClipStore.ready_between`（索引 `clips_by_status_time` の範囲を前後1日広げて読み、時刻で比べ直す）で区間の分だけを読みます。朝の知らせは GUI のサーバーの見張り（`commands/context.night_watch`）が `NightNotices.notify` を呼び、`night_notices`（版43）に残して同じ夜を繰り返しません。画面は `gui/night_routes.py`（`/night`）です。
 
 ## 監視の停止とカメラの不調の見張り
 
@@ -243,7 +243,7 @@ Starlette（ASGI）のアプリを uvicorn で動かすサーバーで、HTML �
 | `gui/asgi.py` | ASGI アプリ。安全対策のミドルウェア（`SecurityHeaders`・`Admission`）、フォームの読み込みと CSRF、ルートの表への振り分け |
 | `gui/exchange.py` | ルートに渡す要求ごとの `Exchange`。`respond`・`redirect`・`stream` で応答を決める |
 | `gui/routes.py` | URL ごとの処理。`@get`・`@post` で `GET_ROUTES`・`POST_ROUTES` に登録する |
-| `gui/pages.py`・`gui/clip_pages.py`・`gui/activity_page.py`・`gui/sleep_page.py` | 画面に出す値を整え、テンプレートに渡す（ホーム、記録と記録の詳細、動画、行動マップ、睡眠の草）。動画の一覧は `CLIPS_PER_PAGE` 本ずつのページに分け、`clip_view` が絞り込み（`CLIP_FILTERS` の SQL の条件式）・ページ・選んだ動画から、そのページの行と絞り込みごとの本数だけを SQL で読む（`ClipStore.listing_*`）。更新確認（`/page-status?clips=1`）も同じ範囲で版を求めるので、見ていないページの変化では読み直さない |
+| `gui/pages.py`・`gui/clip_pages.py`・`gui/activity_page.py`・`gui/sleep_page.py` | 画面に出す値を整え、テンプレートに渡す（ホーム、記録と記録の詳細、動画、行動マップ、睡眠の草）。動画の一覧は `CLIPS_PER_PAGE` 本ずつのページに分け、`clip_view` が絞り込み（`CLIP_FILTERS` の SQL の条件式）・ページ・選んだ動画から、そのページの行と絞り込みごとの本数だけを SQL で読む（`ClipStore.listing_*`）。更新確認（`/page-status?clips=1`）も同じ範囲で版を求めるので、見ていないページの変化では読み直さない。選んだ動画から確定する記録の候補（`ClipLabels.record_candidates`）は、`Store.events_near` が動画の前後30秒と重なりうる行だけを SQL で読む |
 | `gui/advice_routes.py`・`gui/advice_page.py`・`gui/advice_worker.py` | ごはんの目安と相談（`/advice`・`/advice/foods`）。ルートは、プロフィールの保存・フードの登録と停止・相談の質問・再質問・削除・状態の問い合わせを受け付ける。`advice_page.py` が画面の値（目安・実績・会話）とホームの「今日の目安」（`today_grams`）を整え、`advice_worker.py` が GUI の稼働中に作業スレッドを動かす |
 | `gui/markdown_text.py` | AI の回答の Markdown を、許したタグと https のリンクだけの HTML にする（`Markup` を作る唯一の場所） |
 | `gui/trends_page.py`・`gui/trends_routes.py` | いつもとの違い（`/trends`）の表と、ホームの「昨日はいつもと違いました」 |

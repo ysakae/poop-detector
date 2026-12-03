@@ -49,10 +49,8 @@ def _within(stamp: str | None, start: datetime, end: datetime) -> datetime | Non
 
 def _events(store: Store, start: datetime, end: datetime) -> list[TimelineEntry]:
     entries = []
-    for row in store.list():
-        at = _within(row["actual_start"] or row["timestamp"], start, end)
-        if at is None:
-            continue
+    for row in store.events_between(start, end):
+        at = datetime.fromisoformat(row["actual_start"] or row["timestamp"])
         if row["feedback"] == 1 and row["excretion_type"] in EXCRETION_TYPES:
             text = f"{EXCRETION_TYPES[row['excretion_type']]}の記録"
             entries.append(TimelineEntry(at, "record", text, row["id"]))
@@ -65,10 +63,8 @@ def _clips(
     clips: ClipStore, start: datetime, end: datetime, labels: Mapping[str, str]
 ) -> list[TimelineEntry]:
     entries = []
-    for row in clips.list():
-        at = _within(row["requested_at"], start, end)
-        if at is None or row["status"] != "ready":
-            continue
+    for row in clips.ready_between(start, end):
+        at = datetime.fromisoformat(row["requested_at"])
         text = f"動画（{labels.get(row['source'], row['source'])}）"
         entries.append(TimelineEntry(at, "clip", text, row["id"]))
     return entries

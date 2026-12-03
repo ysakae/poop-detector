@@ -164,22 +164,30 @@ class JudgeRunLog:
         """判定器・モデル・用途ごとの回数。直近に使ったものから並べる。"""
         today, week, month_window, month = _boundaries(now or datetime.now(UTC))
         with self.connect() as db:
+            # 時刻の解釈（julianday）は1行1回にする。SQLite はサブクエリを外の集計に展開すると
+            # 使った箇所ごとに解釈し直す（1年分で数十ms）ので、LIMIT -1 で展開を止める。
+            # 古い行は UTC 以外の時差で書かれていることがあるので、文字列では比べない。
+            # 直近の呼び出しは、時刻の索引を新しい順にたどって探す（索引の後ろには id が並ぶ）。
+            # 指定しないと SQLite は組み合わせごとに全行を並べ替える。
             rows = db.execute(
                 """SELECT provider, model, purpose,
-                SUM(julianday(ran_at) >= julianday(?)) AS today,
-                SUM(julianday(ran_at) >= julianday(?)) AS last_7_days,
-                SUM(julianday(ran_at) >= julianday(?)) AS last_30_days,
-                SUM(julianday(ran_at) >= julianday(?)) AS this_month,
+                SUM(t >= julianday(:today)) AS today,
+                SUM(t >= julianday(:week)) AS last_7_days,
+                SUM(t >= julianday(:month_window)) AS last_30_days,
+                SUM(t >= julianday(:month)) AS this_month,
                 COUNT(*) AS total, SUM(failed) AS failures, MAX(ran_at) AS last_at,
-                SUM(input_tokens IS NOT NULL AND julianday(ran_at) >= julianday(?)) AS measured,
-                TOTAL(CASE WHEN julianday(ran_at) >= julianday(?) THEN input_tokens END) AS input,
-                TOTAL(CASE WHEN julianday(ran_at) >= julianday(?) THEN cached_tokens END) AS cached,
-                TOTAL(CASE WHEN julianday(ran_at) >= julianday(?) THEN output_tokens END) AS output,
-                (SELECT b.failed FROM judge_runs b
+                SUM(input_tokens IS NOT NULL AND t >= julianday(:month_window)) AS measured,
+                TOTAL(CASE WHEN t >= julianday(:month_window) THEN input_tokens END) AS input,
+                TOTAL(CASE WHEN t >= julianday(:month_window) THEN cached_tokens END) AS cached,
+                TOTAL(CASE WHEN t >= julianday(:month_window) THEN output_tokens END) AS output,
+                (SELECT b.failed FROM judge_runs b INDEXED BY judge_runs_by_time
                  WHERE b.provider IS a.provider AND b.model IS a.model AND b.purpose=a.purpose
                  ORDER BY b.ran_at DESC, b.id DESC LIMIT 1) AS last_failed
-                FROM judge_runs a GROUP BY provider, model, purpose ORDER BY last_at DESC""",
-                (today, week, month_window, month, *[month_window] * 4),
+                FROM (SELECT provider, model, purpose, ran_at, failed, input_tokens,
+                             cached_tokens, output_tokens, julianday(ran_at) AS t
+                      FROM judge_runs LIMIT -1) a
+                GROUP BY provider, model, purpose ORDER BY last_at DESC""",
+                {"today": today, "week": week, "month_window": month_window, "month": month},
             ).fetchall()
         return [
             JudgeRunUsage(
