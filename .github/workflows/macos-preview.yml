@@ -1,14 +1,29 @@
 # Apple Silicon の Finder から起動する試用版を作る。
 name: macOS 試用版
 
+# macOS のランナーは空くまで5〜15分待つことが多い（ビルドは約1分）。
+# PR では Mac に関わるファイルを変えたときだけ動かし、ふだんの変更は main に入ってから作る。
+# 試用版の配布は main の成功した実行の Artifacts から取ってもらう（docs/setup.md）。
 on:
   pull_request:
+    paths:
+      - '.github/workflows/macos-preview.yml'
+      - 'src/poop_detector/mac_app.py'
+      - 'pyproject.toml'
+      - 'uv.lock'
+  push:
+    branches: [main]
     paths:
       - '.github/workflows/macos-preview.yml'
       - 'src/**'
       - 'pyproject.toml'
       - 'uv.lock'
   workflow_dispatch:
+
+# 同じブランチ・PR で新しい実行が来たら、空きを待っている古い実行を止める。
+concurrency:
+  group: macos-preview-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
