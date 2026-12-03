@@ -6,6 +6,7 @@ from typing import Protocol
 from ..config import Config
 from ..detection.monitoring import FrameView, MonitorExtension
 from ..features.dog import DogState
+from ..frames import Frame
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +42,25 @@ class SheetMischiefExtension(MonitorExtension):
         self.empty_since: float | None = None
         self.notified = False
         self.attempted_at: float | None = None
+        # 映像は届くのに、トレーの位置合わせに失敗し続けている（トレーごと動かされた）始まり。
+        self.lost_since: float | None = None
+
+    def on_camera_frame(self, raw: Frame | None, disconnected: bool, tick: float) -> None:
+        # 位置合わせの前に呼ばれ、成功すれば同じフレームの on_frame がすぐ消す。
+        # トレー交換の操作中はループが止まり、ここも呼ばれない。
+        if disconnected:
+            self.lost_since = None
+            return
+        if raw is None:
+            # 正常なカメラで新しいフレームを待っているだけ。
+            return
+        if self.lost_since is None:
+            self.lost_since = tick
+        if tick - self.lost_since >= self.config.sheet_mischief_seconds and self._notify(tick):
+            logger.info(
+                "トレーを見失ったまま%.0f秒たったので、シートのイタズラとして知らせました",
+                tick - self.lost_since,
+            )
 
     def on_interrupt(self) -> None:
         # 途切れの前後で荒れたままなら知らせたいので、大きな変化の続きは残す。
@@ -48,6 +68,7 @@ class SheetMischiefExtension(MonitorExtension):
         self.empty_since = None
 
     def on_frame(self, view: FrameView) -> None:
+        self.lost_since = None
         state, tick = self.dog.state, view.tick
         if state is None or state.error:
             return

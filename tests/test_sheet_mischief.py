@@ -193,3 +193,59 @@ def test_inference_error_does_nothing():
     dog_less, _, quiet = setup()
     dog_less.on_frame(FrameView(IMAGE, IMAGE, IMAGE, None, Observation("occupied", 0.5), 0.0))
     assert quiet.calls == 0
+
+
+def lose(ext, start, end):
+    """カメラの映像は届くのに、トレーの位置合わせに失敗し続ける。"""
+    for tick in range(start, end):
+        ext.on_camera_frame(IMAGE, False, float(tick))
+        ext.on_interrupt()
+
+
+def test_tray_lost_for_seconds_is_notified():
+    ext, dog, notifier = setup()
+    feed(ext, dog, 0, 10, kind="empty", score=0.0)
+    lose(ext, 10, 70)
+    assert notifier.calls == 0
+    lose(ext, 70, 71)
+    assert notifier.calls == 1
+    lose(ext, 71, 300)
+    assert notifier.calls == 1
+
+
+def test_tray_lost_from_start_is_notified():
+    ext, _, notifier = setup()
+    lose(ext, 0, 71)
+    assert notifier.calls == 1
+
+
+def test_tray_found_again_resets_loss():
+    ext, dog, notifier = setup()
+    lose(ext, 10, 60)
+    feed(ext, dog, 60, 61, kind="empty", score=0.0)
+    lose(ext, 61, 111)
+    assert notifier.calls == 0
+
+
+def test_tray_loss_notice_rearms_after_sheet_fixed():
+    ext, dog, notifier = setup()
+    lose(ext, 0, 61)
+    assert notifier.calls == 1
+    feed(ext, dog, 61, 90, kind="empty", score=0.0)
+    lose(ext, 90, 200)
+    assert notifier.calls == 1
+    feed(ext, dog, 200, 231, kind="empty", score=0.0)
+    lose(ext, 231, 291)
+    assert notifier.calls == 1
+    lose(ext, 291, 292)
+    assert notifier.calls == 2
+
+
+def test_disconnection_is_not_tray_loss():
+    ext, _, notifier = setup()
+    for tick in range(0, 120):
+        ext.on_camera_frame(None, tick % 2 == 0, float(tick))
+        ext.on_interrupt()
+    assert notifier.calls == 0
+    lose(ext, 120, 179)
+    assert notifier.calls == 0
