@@ -341,6 +341,22 @@ SETTINGS: tuple[Setting, ...] = (
         "0〜1 の数（汚れが監視範囲に占める割合。0 なら割合では知らせない）",
     ),
     Setting(
+        "sheet_mischief",
+        "sheet",
+        "mischief",
+        bool,
+        _always,
+        "true または false（シートを荒らされたら知らせる。犬の検出が必要。実験的）",
+    ),
+    Setting(
+        "sheet_mischief_seconds",
+        "sheet",
+        "mischief_seconds",
+        int,
+        _number(10, 600),
+        "10〜600 の整数（犬がいないのに大きな変化が続いたら知らせるまでの秒数）",
+    ),
+    Setting(
         "presence_min_minutes",
         "presence",
         "min_minutes",
@@ -766,6 +782,8 @@ class Config:
     sheet_enabled: bool = True
     sheet_max_events: int = 6
     sheet_max_ratio: float = 0.3
+    sheet_mischief: bool = False
+    sheet_mischief_seconds: int = 60
     floor_notify: bool = True
     floor_judge: bool = False
     trends_notify: bool = True
@@ -985,10 +1003,12 @@ def check_monitor_features(config: Config) -> Config:
         or config.sleep_enabled
         or config.floor_objects_enabled
         or config.presence_enabled
+        or config.sheet_mischief
     )
     if needs_dog and not config.dog_enabled:
         logger.info(
-            "行動マップ・トレー外検知・睡眠の記録・床の候補・不在の記録のため、犬の検出を有効にします"
+            "行動マップ・トレー外検知・睡眠の記録・床の候補・不在の記録・シートのイタズラ検知のため、"
+            "犬の検出を有効にします"
         )
         return replace(config, dog_enabled=True)
     return config

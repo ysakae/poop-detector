@@ -127,6 +127,14 @@ class ToiletNotifier:
         )
         return self._display(message, path="/")
 
+    def send_sheet_mischief(self) -> bool:
+        """犬がシートを荒らしたまま離れたこと（実験的）を知らせる。"""
+        message = (
+            f"{self.owner}トイレのシートが荒らされたようです。"
+            "誤食しないよう、シートを確認してください。"
+        )
+        return self._display(message, path="/")
+
     def send_floor_object(self, object_id: str, detected_at: str) -> bool:
         """床に新しく現れて動かない物の候補を知らせる（実験的）。"""
         time = _notice_time(detected_at)
