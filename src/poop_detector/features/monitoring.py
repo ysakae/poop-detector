@@ -338,6 +338,10 @@ def standard_extensions(
             watch = OutsideWatch(roi, outside_roi, config.dog_exit_seconds)
         dog = DogExtension(dog_observer, roi, config, clock, collector, watch)
         extensions.append(dog)
+        if config.sheet_mischief:
+            from ..experimental.sheet_mischief import SheetMischiefExtension
+
+            extensions.append(SheetMischiefExtension(dog, config, notifier))
         if config.reentry_enabled:
             from .reentry_extension import ReentryExtension
 

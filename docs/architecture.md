@@ -13,7 +13,7 @@
 | `records/` | 中核 | 検知イベントと排泄の記録の台帳、集計、CSV の書き出しと期間の集計（`export.py`）、バックアップと復元（`backup.py`）、SQLite の接続とスキーマの版 |
 | `video/` | 中核・任意 | 動画の台帳・録画・保持（中核）、動画の自動判定と判定器（任意） |
 | `features/` | 任意 | 犬の検出、見守り通知、トレー追従、行動マップ、睡眠の記録 |
-| `experimental/` | 実験的 | トレー外検知（`outside.py`）、鳴き声の記録（`vocal.py`）、床の候補（`floor_objects.py`）、旋回分析（`circling.py`）、軌跡の特徴量（`trajectory.py`）と旋回の比較（`circling_compare.py`）、判定の前のふるい分けの指標（`screening.py`） |
+| `experimental/` | 実験的 | トレー外検知（`outside.py`）、鳴き声の記録（`vocal.py`）、床の候補（`floor_objects.py`）、旋回分析（`circling.py`）、軌跡の特徴量（`trajectory.py`）と旋回の比較（`circling_compare.py`）、判定の前のふるい分けの指標（`screening.py`）、シートのイタズラ検知（`sheet_mischief.py`） |
 | `commands/`・`gui/` | — | CLI のサブコマンドと、GUI |
 
 最上位には、設定（`config.py`）、通知（`notifications.py`）、画像の型（`frames.py`）、時刻（`timezones.py`）、対応 OS の判定（`platform_support.py`）、CLI の入口（`main.py`）を置いています。監視ループの本体（`detection.monitoring.Monitor`）は、任意・実験的な機能に依存しません。それらは `MonitorExtension` として差し込み、`features/monitoring.py` の `standard_extensions` が設定に応じて組み立てます。検知ループ自身が通知先に求めるのは、差分検知を伝える `send` だけです。
@@ -95,6 +95,7 @@ GUI は `poop-detector gui` で単独起動できます。`poop-detector run --g
 | `ActivityExtension` | `--activity-map` | 位置合わせ前の映像で犬の位置を記録する。中断は接続の途切れだけで区切る |
 | `SleepExtension` | `--sleep` | 位置合わせ前の映像で犬の在室と静止を1秒ごとに観測し、1分ごとの睡眠の状態を記録する。犬検出の推論は行動マップと共有する（`SharedPredict`）。中断は接続の途切れだけで区切る |
 | `SheetWearExtension` | `sheet.enabled`（既定で有効） | 通知済み状態の更新のたびに汚れの割合（`IncrementalDetector.wear_ratio`）を記録し、交換どきを一度だけ知らせる（`features/sheet_wear.py`）。判断に使う割合は、光の一時的な変化を除くため、直近の `STEADY_WINDOW` の間でいちばん低い値（`records.sheet_wear.steady_ratio`）。ホームが開くたびに求めるので、`SheetWearLog.status` は測定を新しい順にたどり、窓の始まりに効いていた値か交換の時点まで読んだらやめる |
+| `SheetMischiefExtension` | `sheet.mischief` | 犬がトレーを離れてから `START_WINDOW` 以内に始まった大きな変化（`occupied_ratio` 以上の `occupied` か `unstable`）が続くか、映像が届くのにトレーを見失い続けたら、シートを荒らされたとして一度だけ知らせる。`DogExtension` の後ろに置き、その `state` を読む（`experimental/sheet_mischief.py`） |
 | `FloorObjectExtension` | `--floor-objects` | 位置合わせ前の映像で、犬のいない場面の背景と比べて床に新しく現れて動かない物を候補にし、記録して知らせる（`experimental/floor_objects.py`）。犬検出の推論は行動マップ・睡眠と共有する |
 | `PresenceExtension` | `--presence` | 位置合わせ前の映像で、睡眠の記録と同じ `MotionSampler` で1秒ごとに在室を観測し、`left` が続いた区間を不在として記録する。外出中（`AwayMode`）に `presence.away_minutes` 続いたら一度だけ知らせ、戻ったら知らせる（`features/presence.py`） |
 | `SnapshotExtension` | `digest.enabled`（既定で有効）・`night.enabled` | 外出中の区間がある間と夜の時間帯の間だけ、位置合わせ前の映像を縮めた静止画を `digest/<区間の ID>/` に残し、`KEEP_DAYS` より古い区間を消す（`features/digest.py`）。タイムラプスは GUI から要求されたときに JPEG を1枚ずつ FFmpeg に渡して作り、打ち切りの時間を静止画の枚数に比例させる（`TIMELAPSE_SECONDS_PER_FRAME`。最低は録画と同じ `ENCODE_TIMEOUT`） |

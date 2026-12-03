@@ -249,3 +249,33 @@ def test_disconnection_is_not_tray_loss():
     assert notifier.calls == 0
     lose(ext, 120, 179)
     assert notifier.calls == 0
+
+
+def build(tmp_path, **settings):
+    from poop_detector.detection.roi import ROI
+    from poop_detector.features.monitoring import standard_extensions
+
+    config = Config(
+        data_dir=str(tmp_path),
+        sheet_enabled=False,
+        digest_enabled=False,
+        night_enabled=False,
+        **settings,
+    )
+    return standard_extensions(
+        ROI(0, 0, 1, 1), IMAGE, config, Recorder(), None, dog_observer=SimpleNamespace()
+    )
+
+
+def test_standard_extensions_add_mischief_after_dog(tmp_path):
+    from poop_detector.features.monitoring import DogExtension
+
+    built = build(tmp_path, sheet_mischief=True)
+    kinds = [type(item) for item in built]
+    position = kinds.index(SheetMischiefExtension)
+    assert kinds[position - 1] is DogExtension
+    assert built[position].dog is built[position - 1]
+
+
+def test_standard_extensions_skip_mischief_by_default(tmp_path):
+    assert not any(isinstance(item, SheetMischiefExtension) for item in build(tmp_path))
