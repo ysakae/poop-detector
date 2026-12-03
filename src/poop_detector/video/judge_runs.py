@@ -30,6 +30,9 @@ logger = logging.getLogger(__name__)
 PURPOSES = ("review", "benchmark", "advice", "food_lookup", "floor", "digest")
 # 1時間あたりの上限（review.max_per_hour）の対象にする用途。相談は数えない。
 REVIEW_PURPOSES = ("review", "benchmark")
+# 時刻（?）の2日前を、UTC の ISO 8601 の文字列で比べられる形にする式。時差が1日より小さい行は、
+# 文字列で比べてもこれより前に並ばない。区切りが空白の行も、日付が違うので日付で比べられる。
+_FLOOR = "strftime('%Y-%m-%dT%H:%M:%S', julianday(?) - 2)"
 
 
 @dataclass(frozen=True)
@@ -141,8 +144,33 @@ class JudgeRunLog:
 
         最後の成功を1回探し、それより新しい呼び出しを数える。同じ時刻なら、あとに書いた行
         （id が大きい）を新しいとみなす。行の組み合わせを数えると、記録が増えるほど遅くなる。
+
+        時刻の索引（judge_runs_by_time）を新しい側からたどり、文字列で最も新しい成功の
+        2日前（_FLOOR）より文字列で後の行だけを、時刻を解釈して正確に比べる。UTC 以外の
+        時差で書かれた行（版15の移行で写した古い判定）も、時差は1日より小さいので入る。
         """
         with self.connect() as db:
+            recent = db.execute(
+                """SELECT ran_at FROM judge_runs INDEXED BY judge_runs_by_time
+                WHERE purpose = ? AND failed = 0 AND julianday(ran_at) IS NOT NULL
+                ORDER BY ran_at DESC LIMIT 1""",
+                (purpose,),
+            ).fetchone()
+            if recent is not None:
+                # 埋め込むのは定数の式 _FLOOR だけで、値はプレースホルダーで渡すので安全。
+                last = db.execute(
+                    f"""SELECT julianday(ran_at), id, ran_at FROM judge_runs
+                    WHERE purpose = ? AND failed = 0 AND ran_at >= {_FLOOR}
+                    ORDER BY julianday(ran_at) DESC, id DESC LIMIT 1""",  # noqa: S608
+                    (purpose, recent[0]),
+                ).fetchone()
+                row = db.execute(
+                    f"""SELECT COUNT(*) FROM judge_runs WHERE purpose = ? AND ran_at >= {_FLOOR}
+                    AND (julianday(ran_at), id) > (?, ?)""",  # noqa: S608
+                    (purpose, last[2], last[0], last[1]),
+                ).fetchone()
+                return int(row[0])
+            # 時刻を解釈できる成功がない（成功がまだない）ときは、すべての行を調べる。
             last = db.execute(
                 """SELECT julianday(ran_at), id FROM judge_runs WHERE purpose = ? AND failed = 0
                 ORDER BY julianday(ran_at) DESC, id DESC LIMIT 1""",
