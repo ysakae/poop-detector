@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-04
+
+### 追加
+
+- 実験的な機能として、トイレシートのイタズラ検知を足した。犬がトレーを離れてから30秒以内に大きな変化（監視範囲の18%以上）が始まり、そのまま `sheet.mischief_seconds`（既定60秒）続いたら、誤食しないようシートの確認を促す通知を一度だけ送る。トレーごと動かされて、映像は届くのにトレーを見失い続けた場合も同じく知らせる。空が30秒続いたらシートが直ったとみなし、次のイタズラに備える。既定では無効で、設定の `sheet.mischief` で有効にする（犬検出が必要）（#395）
+
+### 変更
+
+- 記録の詳細・検知の画像・ラベルの保存・確認待ちの次の件・CLI の `feedback` で、検知を全件読まず、ID の1件だけを読むようにした。1年分の記録で、検知の画像が1枚あたり約24ms から約6ms、記録の詳細が約37ms から約17ms になる（#396）
+
 ## [1.10.1] - 2026-12-03
 
 ### 変更
@@ -276,7 +286,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.10.1...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/ysakae/poop-detector/compare/v1.10.1...v1.11.0
 [1.10.1]: https://github.com/ysakae/poop-detector/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/ysakae/poop-detector/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/ysakae/poop-detector/compare/v1.8.3...v1.9.0
