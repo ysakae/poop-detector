@@ -217,7 +217,7 @@ OpenCV のネットはスレッド間で共有しないので、`ClipScreener` �
 
 ## 夜間のまとめ（`features/night.py`）
 
-夜の区間は表を持たず、`night.hours` から `night_window` が時刻で決めます。夜の名前は始まった日で、静止画は `digest/night-YYYYMMDD/` に置きます（`DigestSnapshots` は外出の区間の ID とこの名前の両方を受け付ける）。`SnapshotExtension` は `snapshot_targets` が返す夜と外出のフォルダーに `save_many` で1回だけ書き、2つ目からはハードリンクで共有します。睡眠の数字は `summarize_states`（副作用のない関数）が求めます。一覧（14夜分）と比較は `night_summary` で、`SleepStore.states` が SQL で1970年からの分の番号にした状態を受け取り、時刻を Python で1件ずつ解釈しません（`sleep_summary` は分の記録から同じ数字を求める）。`sleep_deviation` が前の `USUAL_DAYS` 夜と `daily_trends.deviation` で比べます。年表は留守中のまとめと同じ `digest_timeline.collect` に、起きていた時間帯を足したものです。朝の知らせは GUI のサーバーの見張り（`commands/context.night_watch`）が `NightNotices.notify` を呼び、`night_notices`（版43）に残して同じ夜を繰り返しません。画面は `gui/night_routes.py`（`/night`）です。
+夜の区間は表を持たず、`night.hours` から `night_window` が時刻で決めます。夜の名前は始まった日で、静止画は `digest/night-YYYYMMDD/` に置きます（`DigestSnapshots` は外出の区間の ID とこの名前の両方を受け付ける）。`SnapshotExtension` は `snapshot_targets` が返す夜と外出のフォルダーに `save_many` で1回だけ書き、2つ目からはハードリンクで共有します。睡眠の数字は `summarize_states`（副作用のない関数）が求めます。一覧（14夜分）と比較は `night_summary` で、`SleepStore.states` が SQL で1970年からの分の番号にした状態を受け取り、時刻を Python で1件ずつ解釈しません（`sleep_summary` は分の記録から同じ数字を求める）。`sleep_deviation` が前の `USUAL_DAYS` 夜と `daily_trends.deviation` で比べます。年表は留守中のまとめと同じ `digest_timeline.collect` に、起きていた時間帯を足したものです。`collect` は台帳を全件読まず、検知と記録は `Store.events_between`、動画は `ClipStore.ready_between`（索引 `clips_by_status_time` の範囲を前後1日広げて読み、時刻で比べ直す）で区間の分だけを読みます。朝の知らせは GUI のサーバーの見張り（`commands/context.night_watch`）が `NightNotices.notify` を呼び、`night_notices`（版43）に残して同じ夜を繰り返しません。画面は `gui/night_routes.py`（`/night`）です。
 
 ## 監視の停止とカメラの不調の見張り
 

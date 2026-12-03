@@ -209,6 +209,25 @@ class Store:
         matches.sort(key=lambda match: (match[0], match[1]["timestamp"]))
         return [row for _, row in matches]
 
+    def events_between(self, start: datetime, end: datetime) -> builtins.list[EventRow]:
+        """start <= 開始 < end の検知と記録（開始は actual_start、なければ timestamp）。
+
+        外出や夜の年表は1年分の台帳から数時間分を集めるので、全件を読まずに SQL で絞る。
+        SQLite が読めない時差表記（+0900 など）は候補に含め、Python の時刻で比べる。
+        """
+        sql = (
+            f"{self._SELECT} WHERE {self.RECORD_START} >= julianday(?)"
+            f" AND {self.RECORD_START} < julianday(?)"
+            f" UNION ALL {self._SELECT} WHERE {self.RECORD_START} IS NULL"
+        )
+        bounds = (start.astimezone(UTC).isoformat(), end.astimezone(UTC).isoformat())
+        matches = []
+        for row in self._rows(sql, bounds):
+            at = datetime.fromisoformat(row["actual_start"] or row["timestamp"])
+            if start <= at < end:
+                matches.append(row)
+        return sorted(matches, key=lambda row: row["timestamp"])
+
     def latest_records(self, limit: int) -> builtins.list[EventRow]:
         """開始の新しい確定記録を limit 件まで、records() と同じく開始の古い順に返す。"""
         # 固定の SQL の断片だけを組み合わせ、値はプレースホルダーで渡す。
