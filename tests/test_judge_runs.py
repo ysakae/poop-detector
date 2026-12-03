@@ -2,7 +2,7 @@
 
 import sqlite3
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -194,6 +194,61 @@ def test_trailing_failures_stay_fast_with_many_runs(tmp_path):
     started = time.perf_counter()
     assert runs.trailing_failures() == 3
     assert time.perf_counter() - started < 1
+
+
+def counting_julianday(monkeypatch):
+    """接続ごとに julianday を数える関数に差し替え、呼ばれた値の一覧を返す。"""
+    calls = []
+    connect = sqlite3.connect
+
+    def counting(*args, **kwargs):
+        db = connect(*args, **kwargs)
+
+        def julianday(value):
+            calls.append(value)
+            return connect(":memory:").execute("SELECT julianday(?)", (value,)).fetchone()[0]
+
+        db.create_function("julianday", 1, julianday, deterministic=True)
+        return db
+
+    monkeypatch.setattr(sqlite3, "connect", counting)
+    return calls
+
+
+def test_trailing_failures_read_only_recent_times(tmp_path, monkeypatch):
+    # 判定器とモデルの画面と判定の状況で毎回求めるので、時刻の解釈を全行に広げない。
+    runs = ClipStore(tmp_path).judge_runs
+    # 1時間に1回の呼び出しを約83日分。時刻を解釈するのは、最後の成功の前の2日分ほどに限る
+    stamps = [(at(2026, 9, 1, 0, 0) + timedelta(hours=i)).isoformat() for i in range(2000)]
+    with runs.connect() as db:
+        db.executemany(
+            "INSERT INTO judge_runs (provider, model, purpose, ran_at, failed) VALUES (?,?,?,?,?)",
+            [("codex", None, "review", stamp, int(i >= 1995)) for i, stamp in enumerate(stamps)],
+        )
+    calls = counting_julianday(monkeypatch)
+
+    assert runs.trailing_failures() == 5
+    assert len(calls) < 2000 // 4
+
+
+def test_trailing_failures_compare_times_written_with_other_offsets(tmp_path):
+    # 版15の移行で写した古い判定の時刻は、UTC 以外の時差で書かれていることがある。
+    runs = ClipStore(tmp_path).judge_runs
+    with runs.connect() as db:
+        db.executemany(
+            "INSERT INTO judge_runs (provider, model, purpose, ran_at, failed) VALUES (?,?,?,?,?)",
+            [
+                ("codex", None, "review", "2026-11-14T08:00:00+00:00", 1),
+                # 文字列では前だが、UTC では 09:30 で失敗より新しい成功。
+                ("codex", None, "review", "2026-11-14T07:30:00-02:00", 0),
+                # 文字列では後だが、UTC では 08:30 で成功より古い失敗。
+                ("codex", None, "review", "2026-11-14T17:30:00+09:00", 1),
+                # 文字列でも UTC でも成功より新しい失敗。
+                ("codex", None, "review", "2026-11-14T10:00:00+00:00", 1),
+            ],
+        )
+
+    assert runs.trailing_failures() == 1
 
 
 def test_usage_reads_each_time_once_per_run(tmp_path, monkeypatch):
