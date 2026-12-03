@@ -145,7 +145,8 @@ def item_time(store: "Store", clips: "ClipStore", key: str) -> str | None:
         clip = clips.get(item_id)
         return clip["requested_at"] if clip else None
     if kind == "event":
-        return next((row["timestamp"] for row in store.list() if row["id"] == item_id), None)
+        event = store.get(item_id)
+        return event["timestamp"] if event else None
     return None
 
 

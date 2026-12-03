@@ -219,7 +219,7 @@ def events_page(handler: "Handler", query: Query) -> None:
     if not event_id:
         handler.redirect(DETECTED_CLIPS, status=301)
         return
-    row = next((r for r in app.store.list() if r["id"] == event_id), None)
+    row = app.store.get(event_id)
     if row is None:
         handler.respond(
             404,
@@ -627,7 +627,7 @@ def illustration(handler: "Handler", query: Query) -> None:
 def event_image(handler: "Handler", query: Query) -> None:
     """イベントの画像。events/ の外を指す記録は返さない。"""
     store = handler.app.store
-    event = next((r for r in store.list() if r["id"] == first(query, "id")), None)
+    event = store.get(first(query, "id"))
     if event and event["image"]:
         path = (store.root / event["image"]).resolve()
         if path.is_relative_to((store.root / "events").resolve()) and path.is_file():
@@ -757,7 +757,7 @@ def _save_label(handler: "Handler", fields: Mapping[str, str]) -> str | None:
         if not start:
             raise ValueError
     else:
-        row = next((r for r in store.list() if r["id"] == event_id), None)
+        row = store.get(event_id) if event_id else None
         if row is None or fields.get("label") not in (*EXCRETION_TYPES, "true", "false", "unknown"):
             raise ValueError
         start = parse_time(fields["start"]) if "start" in fields else row["actual_start"]

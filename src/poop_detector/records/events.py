@@ -169,6 +169,14 @@ class Store:
     def list(self) -> list[EventRow]:
         return self._rows(f"{self._SELECT} ORDER BY timestamp")
 
+    def get(self, event_id: str) -> EventRow | None:
+        """ID の検知・記録を1件だけ読む（なければ None）。形は list の行と同じ。
+
+        確認待ちのサムネイルや記録の詳細は1件ずつ開くので、全件（list）を読んで探さない。
+        """
+        rows = self._rows(f"{self._SELECT} WHERE e.id = ?", (event_id,))
+        return rows[0] if rows else None
+
     def unlabeled_detections(self) -> builtins.list[EventRow]:
         """ラベルのない差分検知（確認待ちに入りうる検知）だけを時刻順に返す。
 
