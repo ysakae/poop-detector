@@ -251,6 +251,21 @@ def test_trailing_failures_compare_times_written_with_other_offsets(tmp_path):
     assert runs.trailing_failures() == 1
 
 
+def test_trailing_failures_with_only_unreadable_success_times(tmp_path):
+    # 時刻を解釈できない成功しかないときも、これまでと同じ答え（続けて失敗した回数は 0）にする。
+    runs = ClipStore(tmp_path).judge_runs
+    with runs.connect() as db:
+        db.executemany(
+            "INSERT INTO judge_runs (provider, model, purpose, ran_at, failed) VALUES (?,?,?,?,?)",
+            [
+                ("codex", None, "review", "2026-11-14T08:00:00+00:00", 1),
+                ("codex", None, "review", "不明", 0),
+            ],
+        )
+
+    assert runs.trailing_failures() == 0
+
+
 def test_usage_reads_each_time_once_per_run(tmp_path, monkeypatch):
     # 1年分（1万行余り）を数える画面なので、呼び出しの時刻の解釈は1行1回にする。
     runs = ClipStore(tmp_path).judge_runs
