@@ -71,25 +71,25 @@ class SheetWearLog:
     def status(self) -> SheetWear:
         """直近に記録されたシート交換からの使用の度合い。
 
-        交換の記録がなければ、監視が初めて汚れを測ってからを数える。
+        交換の記録がなければ、監視が初めて汚れを測ってからを数える。測定は id の順が時刻の順
+        （steady_ratio の前提）なので、新しい順にたどり、要る範囲を過ぎたら読むのをやめる。
+        ホームは画面を開くたびに数えるので、1年分の測定を全件読まない。
         """
         with self.database.connect() as db:
-            rows = db.execute("SELECT at, kind, ratio FROM sheet_wear ORDER BY id").fetchall()
+            first = db.execute("SELECT at FROM sheet_wear ORDER BY id LIMIT 1").fetchone()
             care = db.execute(
                 "SELECT MAX(at) FROM care_entries WHERE kind = 'sheet' AND deleted_at IS NULL"
             ).fetchone()[0]
             since = datetime.fromisoformat(care) if care else None
-            start = since or (datetime.fromisoformat(rows[0]["at"]) if rows else None)
+            start = since or (datetime.fromisoformat(first["at"]) if first else None)
             events = _count_records(db, start) if start is not None else 0
-        measured = bool(rows)
-        if since is not None:
-            rows = [row for row in rows if datetime.fromisoformat(row["at"]) > since]
-        # 旧バージョンの自動リセットは当時の表示と同じく汚れを 0 として扱う。
-        measurements = [
-            (datetime.fromisoformat(row["at"]), row["ratio"] or 0.0)
-            for row in rows
-            if row["kind"] != "notified"
-        ]
+            last_notice = db.execute(
+                "SELECT at FROM sheet_wear WHERE kind = 'notified' ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            measurements = _recent_measurements(db, since)
+        notified = last_notice is not None and (
+            since is None or datetime.fromisoformat(last_notice["at"]) > since
+        )
         if since is not None:
             # 交換した時点のシートは汚れていないとみなす。
             measurements.insert(0, (since, 0.0))
@@ -97,9 +97,31 @@ class SheetWearLog:
             since=since,
             events=events,
             ratio=steady_ratio(measurements),
-            notified=any(row["kind"] == "notified" for row in rows),
-            measured=measured,
+            notified=notified,
+            measured=first is not None,
         )
+
+
+def _recent_measurements(
+    db: sqlite3.Connection, since: datetime | None
+) -> list[tuple[datetime, float]]:
+    """steady_ratio に要る測定（since より後で、窓の始まりに効いていた値から）を時刻の順に。"""
+    found: list[tuple[datetime, float]] = []
+    window_start: datetime | None = None
+    # 旧バージョンの自動リセットは当時の表示と同じく汚れを 0 として扱う。
+    for row in db.execute(
+        "SELECT at, ratio FROM sheet_wear WHERE kind != 'notified' ORDER BY id DESC"
+    ):
+        at = datetime.fromisoformat(row["at"])
+        if since is not None and at <= since:
+            break
+        found.append((at, row["ratio"] or 0.0))
+        if window_start is None:
+            window_start = at - STEADY_WINDOW
+        if at <= window_start:
+            break
+    found.reverse()
+    return found
 
 
 def steady_ratio(measurements: list[tuple[datetime, float]]) -> float:

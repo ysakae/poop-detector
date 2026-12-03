@@ -467,3 +467,43 @@ def test_home_shows_sheet_wear_after_monitoring(gui):
     assert "うんち・おしっこが計6回（未確認の候補を含む）" in html
     assert "汚れは12%" in html
     assert "そろそろ交換どきです" in html
+
+
+def rows_of_status(sheet, monkeypatch):
+    """status が SQLite から Python に受け取った行の数。"""
+    import sqlite3
+
+    rows = []
+    make_row = sqlite3.Row
+
+    def counting(cursor, row):
+        rows.append(row)
+        return make_row(cursor, row)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sqlite3, "Row", counting)
+        status = sheet.status()
+    return status, len(rows)
+
+
+@pytest.mark.parametrize("changed", [True, False])
+def test_status_reads_only_recent_measurements(tmp_path, monkeypatch, changed):
+    # ホームは画面を開くたびに数えるので、1年分（1万行余り）の測定を全件受け取らない。
+    sheet = changed_sheet(tmp_path) if changed else log(tmp_path)
+    with sheet.database.connect() as db:
+        db.executemany(
+            "INSERT INTO sheet_wear (at, scene_signature, kind, ratio) VALUES (?, ?, ?, ?)",
+            [
+                ((START - timedelta(minutes=i)).isoformat(), "scene", "settled", 0.5)
+                for i in range(20000, 0, -1)
+            ],
+        )
+    measure(sheet, 5, 0.02)
+    measure(sheet, 60, 0.3)
+    measure(sheet, 95, 0.31)
+
+    status, rows = rows_of_status(sheet, monkeypatch)
+
+    assert status.ratio == 0.3
+    assert status.measured
+    assert rows < 10
