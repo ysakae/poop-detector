@@ -179,6 +179,27 @@ class Store:
             f"{self._SELECT} WHERE e.kind='SUSPECTED' AND e.feedback IS NULL ORDER BY timestamp"
         )
 
+    # 記録の終わり。実際の終わり、なければ実際の開始、なければ検知の時刻。
+    RECORD_END: Final = (
+        "julianday(COALESCE(NULLIF(actual_end,''),NULLIF(actual_start,''),timestamp))"
+    )
+
+    def events_near(
+        self, start: datetime, end: datetime, event_id: str | None = None
+    ) -> builtins.list[EventRow]:
+        """start から end までと時間が重なりうる検知と記録、と event_id の行（時刻順）。
+
+        動画の画面は動画ごとに確定の候補を作るので、全件を読まずに SQL で絞る。正確な比較は
+        呼び出し側で行う。SQLite が読めない時差表記（+0900 など）の行は候補に含める。
+        """
+        sql = (
+            f"{self._SELECT} WHERE e.id IS ?"
+            f" OR ({self.RECORD_START} <= julianday(?) AND {self.RECORD_END} >= julianday(?))"
+            f" OR {self.RECORD_START} IS NULL OR {self.RECORD_END} IS NULL ORDER BY timestamp"
+        )
+        bounds = (end.astimezone(UTC).isoformat(), start.astimezone(UTC).isoformat())
+        return self._rows(sql, (event_id, *bounds))
+
     # list メソッドと名前が重なるため、組み込みの list は builtins から参照する。
     def records(self) -> builtins.list[EventRow]:
         """排泄と確定した記録を、実際の開始時刻の順に返す。"""
