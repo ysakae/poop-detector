@@ -33,7 +33,7 @@ class Judge:
 def fallback(primary, spares, *, now):
     return FallbackJudges(
         FixedJudge(JudgeChoice(primary, "codex", "model-a")),
-        tuple(spares),
+        tuple((provider, "") for provider in spares),
         build=lambda provider, model: spares[provider],
         clock=lambda: now[0],
     )
@@ -121,3 +121,53 @@ def test_fallback_setting_lists_known_judges(tmp_path):
     assert Config(review_provider="claude", review_fallback="claude,codex").fallback_providers == (
         "codex",
     )
+
+
+def test_spare_can_name_its_model_and_records_it():
+    now = [0.0]
+    primary, spare = Judge("主"), Judge("予備")
+    built = []
+
+    def build(provider, model):
+        built.append((provider, model))
+        return spare
+
+    judges = FallbackJudges(
+        FixedJudge(JudgeChoice(primary, "gemini", "model-a")),
+        (("gemini-api", "gemini-4-argon"),),
+        build=build,
+        clock=lambda: now[0],
+    )
+    judges.note(3)
+    choice = judges.current()
+    assert built == [("gemini-api", "gemini-4-argon")]
+    assert (choice.judge, choice.provider, choice.model) == (spare, "gemini-api", "gemini-4-argon")
+
+
+def test_fallback_setting_accepts_a_model_after_a_colon(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        "review: {provider: gemini, model: argon,"
+        " fallback: 'gemini-api:gemini-4-argon, claude:opus, codex'}\n",
+        encoding="utf-8",
+    )
+    config = Config.load(path)
+    assert config.fallback_judges == (
+        ("gemini-api", "gemini-4-argon"),
+        ("claude", "opus"),
+        ("codex", ""),
+    )
+    assert config.fallback_providers == ("gemini-api", "claude", "codex")
+    for value in ("claude:", "unknown:opus", "claude:-bad", "claude:a:b"):
+        path.write_text(f"review: {{fallback: '{value}'}}\n", encoding="utf-8")
+        with pytest.raises(ConfigError, match=r"review.fallback"):
+            Config.load(path)
+
+
+def test_fallback_skips_the_primary_judge_but_keeps_another_model_of_it():
+    config = Config(
+        review_provider="gemini",
+        review_model="argon",
+        review_fallback="gemini, gemini:argon, gemini:neon, claude, claude",
+    )
+    assert config.fallback_judges == (("gemini", "neon"), ("claude", ""))

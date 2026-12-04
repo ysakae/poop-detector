@@ -43,6 +43,20 @@ def valid_review_model(value: str) -> bool:
     )
 
 
+def _fallback_entry(entry: str) -> tuple[str, str]:
+    """review.fallback の1項目（「判定器」か「判定器:モデル」）を判定器とモデルに分ける。"""
+    provider, _, model = entry.partition(":")
+    return provider.strip(), model.strip()
+
+
+def _valid_fallback_entry(entry: str) -> bool:
+    provider, model = _fallback_entry(entry)
+    if provider not in REVIEW_PROVIDERS:
+        return False
+    # 「claude:」のようにコロンの後ろが空のものは、書き損じとして断る。
+    return valid_review_model(model) and (model != "" or ":" not in entry)
+
+
 def load_connection_settings() -> dict[str, str]:
     return load_secret_settings(CONNECTION_KEYS)
 
@@ -564,8 +578,11 @@ SETTINGS: tuple[Setting, ...] = (
         "review",
         "fallback",
         str,
-        lambda value: all(name.strip() in REVIEW_PROVIDERS for name in value.split(",") if value),
-        f"{_REVIEW_PROVIDER_NAMES} をカンマで区切った並び（空なら切り替えない）",
+        lambda value: all(
+            _valid_fallback_entry(entry) for entry in value.split(",") if entry.strip()
+        ),
+        f"{_REVIEW_PROVIDER_NAMES} をカンマで区切った並び。「判定器:モデル」でモデルも選べる"
+        "（空なら切り替えない）",
     ),
     Setting(
         "review_max_per_hour",
@@ -879,14 +896,26 @@ class Config:
         return _exit_bounds(self.presence_exit_area)
 
     @property
+    def fallback_judges(self) -> tuple[tuple[str, str], ...]:
+        """review.fallback に並べた予備の判定器と、そのモデル（空ならその判定器の既定）。
+
+        主の判定器と同じもの（モデルを書かないか、主と同じモデル）と、重複は除く。
+        """
+        found: list[tuple[str, str]] = []
+        for entry in self.review_fallback.split(","):
+            if not entry.strip():
+                continue
+            provider, model = _fallback_entry(entry)
+            if provider == self.review_provider and model in ("", self.review_model):
+                continue
+            if (provider, model) not in found:
+                found.append((provider, model))
+        return tuple(found)
+
+    @property
     def fallback_providers(self) -> tuple[str, ...]:
-        """review.fallback に並べた予備の判定器。主の判定器と重複は除く。"""
-        names = [name.strip() for name in self.review_fallback.split(",") if name.strip()]
-        return tuple(
-            name
-            for index, name in enumerate(names)
-            if name != self.review_provider and name not in names[:index]
-        )
+        """review.fallback に並べた予備の判定器の名前（重複は除く）。"""
+        return tuple(dict.fromkeys(provider for provider, _ in self.fallback_judges))
 
     def enabled_features(self) -> list[str]:
         """有効な機能の名前（起動時のログに出す）。"""

@@ -36,12 +36,13 @@ def configured_judge(config_path: Path | None) -> JudgeChoice:
 def configured_lookup_judge(config_path: Path | None) -> JudgeChoice | None:
     """カロリー探しに使う判定器。主の判定器、review.fallback の順に、ウェブ検索に対応するものを選ぶ。
 
-    予備の判定器には主のモデル名を渡さない（別の CLI のモデル名なので、それぞれの既定を使う）。
+    予備の判定器には主のモデル名を渡さない（別の CLI のモデル名なので、review.fallback で
+    選んだモデルか、それぞれの既定を使う）。
     どれも対応しなければ None。
     """
     config = _config(config_path)
     candidates = [(config.review_provider, config.review_model)]
-    candidates += [(provider, "") for provider in config.fallback_providers]
+    candidates += list(config.fallback_judges)
     for provider, model in candidates:
         try:
             judge = build_judge(provider, model)
