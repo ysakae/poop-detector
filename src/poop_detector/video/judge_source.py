@@ -187,7 +187,9 @@ class FallbackJudges:
 
     利用上限に達した判定器を待つ間も、判定を続けるためのもの。予備は CLI の既定のモデルで使い、
     使える状態（インストールとログイン）のものだけを選ぶ。RETURN_SECONDS が過ぎたら主の判定器に
-    戻して試し、まだ失敗するならもう一度切り替える。
+    戻して試し、戻して最初の呼び出しが失敗したら、SWITCH_AFTER 回を待たずにもう一度切り替える。
+    利用上限が続く主の判定器を毎回 SWITCH_AFTER 回呼ぶと、待ち時間が伸び、1時間あたりの
+    呼び出しの枠（review.max_per_hour）も使って、通知が遅れるため。
     """
 
     # この回数だけ続けて失敗したら、次の判定器に切り替える。
@@ -209,6 +211,8 @@ class FallbackJudges:
         self.position = 0
         self.spare: JudgeChoice | None = None
         self.return_at = float("inf")
+        # 予備から主の判定器に戻して、まだ一度も成功していない間は True。
+        self.trial = False
         self.lock = threading.Lock()
 
     def current(self) -> JudgeChoice:
@@ -216,13 +220,17 @@ class FallbackJudges:
             if self.spare is not None and self.clock() >= self.return_at:
                 logger.info("主の判定器に戻して試します")
                 self.position, self.spare = 0, None
+                self.trial = True
             return self.spare or self.primary.current()
 
     def note(self, judge_failures: int) -> None:
         self.primary.note(judge_failures)
-        if judge_failures < self.SWITCH_AFTER:
-            return
         with self.lock:
+            if judge_failures == 0:
+                self.trial = False
+                return
+            if judge_failures < self.SWITCH_AFTER and not self.trial:
+                return
             provider = self._switch()
         if provider is None:
             logger.warning("予備の判定器も失敗したため、主の判定器に戻します")
@@ -257,6 +265,8 @@ class FallbackJudges:
                 continue
             self.position, self.spare = position, JudgeChoice(judge, provider, None)
             self.return_at = self.clock() + self.RETURN_SECONDS
+            self.trial = False
             return provider
         self.position, self.spare = 0, None
+        self.trial = False
         return None
