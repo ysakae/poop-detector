@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [1.11.1] - 2026-12-04
+
+### 変更
+
+- 管理 › 判定器とモデルで、判定器が続けて失敗している回数を、呼び出しの記録を全件並べ替えずに、時刻の索引をたどって直近の行だけで求めるようにした。UTC 以外の時差で書かれた古い記録があっても答えは変わらない。1年分の記録で、1回あたり約10ms から約1ms になる（#397）
+
 ## [1.11.0] - 2026-12-04
 
 ### 追加
@@ -286,7 +292,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.11.1...HEAD
+[1.11.1]: https://github.com/ysakae/poop-detector/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/ysakae/poop-detector/compare/v1.10.1...v1.11.0
 [1.10.1]: https://github.com/ysakae/poop-detector/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/ysakae/poop-detector/compare/v1.9.0...v1.10.0
