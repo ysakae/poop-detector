@@ -4,13 +4,15 @@
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-05
+
 ### 追加
 
-- 予備の判定器（`review.fallback`）に、`gemini-api:gemini-4-argon` のように `判定器:モデル` の形でモデルを選べるようにした。これまでは予備をその判定器の既定のモデル（Gemini API なら gemini-3.8-flash）でしか使えず、主の判定器が利用上限に達した日に誤通知が増えていた。管理 › 判定器とモデルの予備の判定器にも、選んだモデルを示す
+- 予備の判定器（`review.fallback`）に、`gemini-api:gemini-4-argon` のように `判定器:モデル` の形でモデルを選べるようにした。これまでは予備をその判定器の既定のモデル（Gemini API なら gemini-3.8-flash）でしか使えず、主の判定器が利用上限に達した日に誤通知が増えていた。管理 › 判定器とモデルの予備の判定器にも、選んだモデルを示す（#401）
 
 ### 修正
 
-- 予備の判定器（`review.fallback`）から1時間ごとに主の判定器へ戻して試すとき、最初の呼び出しが失敗したら、3回続けて失敗するのを待たずに予備へ戻すようにした。利用上限の続く主の判定器を毎回3回呼んでいたため、次の判定までの待ち時間が伸び、失敗した呼び出しも1時間あたりの上限（`review.max_per_hour`）に数えられて、入退場の動画の判定と通知が最大1時間近く遅れていた
+- 予備の判定器（`review.fallback`）から1時間ごとに主の判定器へ戻して試すとき、最初の呼び出しが失敗したら、3回続けて失敗するのを待たずに予備へ戻すようにした。利用上限の続く主の判定器を毎回3回呼んでいたため、次の判定までの待ち時間が伸び、失敗した呼び出しも1時間あたりの上限（`review.max_per_hour`）に数えられて、入退場の動画の判定と通知が最大1時間近く遅れていた（#400）
 
 ## [1.11.1] - 2026-12-04
 
@@ -300,7 +302,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.11.1...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.12.0...HEAD
+[1.12.0]: https://github.com/ysakae/poop-detector/compare/v1.11.1...v1.12.0
 [1.11.1]: https://github.com/ysakae/poop-detector/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/ysakae/poop-detector/compare/v1.10.1...v1.11.0
 [1.10.1]: https://github.com/ysakae/poop-detector/compare/v1.10.0...v1.10.1
