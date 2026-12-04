@@ -58,6 +58,63 @@ def test_switches_to_the_spare_after_repeated_failures_and_tries_the_primary_aga
     assert judges.current().judge is spare
 
 
+def test_goes_back_to_the_spare_on_the_first_failure_while_trying_the_primary_again():
+    now = [0.0]
+    primary, spare = Judge("主"), Judge("予備")
+    judges = fallback(primary, {"claude": spare}, now=now)
+    judges.note(3)
+    judges.note(0)
+    now[0] = 3600
+    assert judges.current().judge is primary
+    # 利用上限の続く主の判定器を3回呼んで待ち時間と呼び出しの枠を使わないよう、1回で戻す。
+    judges.note(1)
+    assert judges.current().judge is spare
+    # 次に主へ戻すのは、予備に戻してから RETURN_SECONDS 後。
+    now[0] = 7199
+    assert judges.current().judge is spare
+    now[0] = 7200
+    assert judges.current().judge is primary
+
+
+def test_keeps_the_primary_once_it_succeeds_after_coming_back():
+    now = [0.0]
+    primary, spare = Judge("主"), Judge("予備")
+    judges = fallback(primary, {"claude": spare}, now=now)
+    judges.note(3)
+    now[0] = 3600
+    assert judges.current().judge is primary
+    judges.note(0)
+    # 成功したあとの一時的な失敗では、これまでどおり SWITCH_AFTER 回まで主の判定器を使う。
+    judges.note(1)
+    judges.note(2)
+    assert judges.current().judge is primary
+    judges.note(3)
+    assert judges.current().judge is spare
+
+
+def test_review_calls_the_returning_primary_only_once_before_going_back(tmp_path):
+    store = ClipStore(tmp_path)
+    when = datetime.now(UTC)
+    for _ in range(3):
+        ready(store, when)
+    now = [0.0]
+    primary, spare = Judge("主", down=True), Judge("予備")
+    judges = fallback(primary, {"claude": spare}, now=now)
+    judges.note(3)
+
+    def inspect(path, row, judge):
+        judge.judge(path.parent, "", [], {})
+        return FECES
+
+    review = Review(store, inspect, judges=judges)
+    assert review.run(limit=1, since=when.isoformat()) == (1, 0)
+    now[0] = 3600
+    assert review.run(limit=1, since=when.isoformat()) == (0, 1)
+    assert review.run(limit=1, since=when.isoformat()) == (1, 0)
+    assert (primary.calls, spare.calls) == (1, 2)
+    assert review.judge_failures == 0
+
+
 def test_skips_spares_that_are_not_ready_and_keeps_the_current_judge_when_none_is():
     now = [0.0]
     primary = Judge("主")
