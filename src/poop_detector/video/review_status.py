@@ -54,5 +54,8 @@ def review_status(
         failed=failed,
         judge_failures=clips.judge_runs.trailing_failures(),
         outage_since=outage.started_at if outage else None,
-        fallback=tuple(PROVIDER_NAMES.get(name, name) for name in config.fallback_providers),
+        fallback=tuple(
+            PROVIDER_NAMES.get(name, name) + (f"（{model}）" if model else "")
+            for name, model in config.fallback_judges
+        ),
     )

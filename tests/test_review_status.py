@@ -94,3 +94,7 @@ def test_judge_failures_and_outage_come_from_the_ledgers(tmp_path):
     found = status(tmp_path, Config(review_provider="codex", review_fallback="claude,gemini"))
     assert found.outage_since == since
     assert found.fallback == ("Claude Code CLI", "Antigravity CLI")
+    found = status(
+        tmp_path, Config(review_provider="gemini", review_fallback="gemini-api:gemini-4-argon")
+    )
+    assert found.fallback == ("Gemini API（gemini-4-argon）",)

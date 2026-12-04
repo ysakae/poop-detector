@@ -185,11 +185,12 @@ class ReloadingJudge:
 class FallbackJudges:
     """判定器の呼び出しが失敗し続けたら、予備の判定器（review.fallback）に切り替える。
 
-    利用上限に達した判定器を待つ間も、判定を続けるためのもの。予備は CLI の既定のモデルで使い、
-    使える状態（インストールとログイン）のものだけを選ぶ。RETURN_SECONDS が過ぎたら主の判定器に
-    戻して試し、戻して最初の呼び出しが失敗したら、SWITCH_AFTER 回を待たずにもう一度切り替える。
-    利用上限が続く主の判定器を毎回 SWITCH_AFTER 回呼ぶと、待ち時間が伸び、1時間あたりの
-    呼び出しの枠（review.max_per_hour）も使って、通知が遅れるため。
+    利用上限に達した判定器を待つ間も、判定を続けるためのもの。予備は設定で選んだモデル
+    （書いていなければその判定器の既定のモデル）で使い、使える状態（インストールとログイン）の
+    ものだけを選ぶ。RETURN_SECONDS が過ぎたら主の判定器に戻して試し、戻して最初の呼び出しが
+    失敗したら、SWITCH_AFTER 回を待たずにもう一度切り替える。利用上限が続く主の判定器を毎回
+    SWITCH_AFTER 回呼ぶと、待ち時間が伸び、1時間あたりの呼び出しの枠（review.max_per_hour）も
+    使って、通知が遅れるため。
     """
 
     # この回数だけ続けて失敗したら、次の判定器に切り替える。
@@ -200,7 +201,7 @@ class FallbackJudges:
     def __init__(
         self,
         primary: JudgeSource,
-        providers: Sequence[str],
+        providers: Sequence[tuple[str, str]],
         *,
         build: JudgeBuilder = _default_builder,
         clock: Callable[[], float] = time.monotonic,
@@ -257,13 +258,13 @@ class FallbackJudges:
             position = (self.position + step) % count
             if position == 0:
                 break
-            provider = self.providers[position - 1]
+            provider, model = self.providers[position - 1]
             try:
-                judge = self.build(provider, "")
+                judge = self.build(provider, model)
                 judge.check()
             except ValueError:
                 continue
-            self.position, self.spare = position, JudgeChoice(judge, provider, None)
+            self.position, self.spare = position, JudgeChoice(judge, provider, model or None)
             self.return_at = self.clock() + self.RETURN_SECONDS
             self.trial = False
             return provider

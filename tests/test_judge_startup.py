@@ -81,7 +81,7 @@ def test_unavailable_judge_keeps_the_kind_of_the_check_failure():
 def fallback_from(primary, spares, *, now):
     return FallbackJudges(
         FixedJudge(JudgeChoice(primary, "gemini", "model-a")),
-        tuple(spares),
+        tuple((provider, "") for provider in spares),
         build=lambda provider, model: spares[provider],
         clock=lambda: now[0],
     )

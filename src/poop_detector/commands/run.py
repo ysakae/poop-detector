@@ -121,7 +121,7 @@ def judge_source(
 
     initial = JudgeChoice(judge, config.review_provider, config.review_model or None)
     primary = ReloadingJudge(config_path, initial)
-    spares = config.fallback_providers
+    spares = config.fallback_judges
     unavailable = isinstance(judge, UnavailableJudge)
     if not spares:
         if unavailable:
