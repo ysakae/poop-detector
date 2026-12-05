@@ -201,6 +201,7 @@ def home_page(handler: "Handler", _query: Query) -> None:
             trend_notes=trends,
             away=away,
             night=night,
+            live_h264=app.h264 is not None,
             digest_id=finished.id if recent and finished is not None else None,
             absent_since=absent.started_at.isoformat() if absent else None,
         ),
@@ -585,6 +586,7 @@ def logout(handler: "Handler", _form: Form) -> None:
 
 @get(
     "/assets/live.js",
+    "/assets/live_h264.js",
     "/assets/clips.js",
     "/assets/clip_status.js",
     "/assets/care.js",

@@ -47,6 +47,7 @@ GUI は `poop-detector gui` で単独起動できます。`poop-detector run --g
   接続とスキーマは `records/database.py` が管理します。スキーマの版を `PRAGMA user_version` に記録し、開くときに未適用の移行処理を順に適用します（版管理を入れる前のデータベースは版0として扱い、版1への移行でいまの形にそろえます）。
 - GUI からの「今の前後の動画を保存」は `clips` テーブルへ `queued` 行を入れるだけで、監視側の `ClipCollector.poll()` が拾います。録画の稼働状態は `.capture-status` に状態が変わったときと1秒ごとに書き、10秒で失効します。旧版の監視と組み合わせた場合は DB の `capture_status` を読みます。
 - ライブ映像は `run --gui` の監視と GUI で最新の JPEG 1枚をメモリーに共有します。別プロセスの GUI は `.live-preview-request` の更新時刻で要求を伝え、監視が `.live-preview.jpg` を書きます。ホームは認証済みのHTTP接続1本（`/live/stream`）で、新しいJPEGができるたびに受け取ります。`?fps=`（1〜30）を付けると、`gui/live_stream.send_interval` の間隔より詰めて送りません（外の回線で通信を抑える「通信を節約」が使う）。管理画面の静止画取得は登録用に最大4枚をメモリーに保持し、各画像は10分で失効します。
+- `gui.live_h264` を有効にすると、ホームはカメラの H.264 を再エンコードせずに受け取ります（`/live/h264`、[ライブ映像を H.264 のまま届ける](live-h264.md)）。GUI のプロセスが、見ている人がいる間だけ別の FFmpeg で RTSP をつなぎ（`capture/h264_relay.H264Relay`）、1コマごとの断片化 MP4（`capture/fmp4.py`）をブラウザーの MSE（iOS は ManagedMediaSource）に流します。対応しない端末や、つながらないときは JPEG に戻ります。
 - 監視は `LivePreview.pulse` で `.live-preview-monitor` に稼働状態を書き、自分で終了したときは `mark_stopped` で `stopped` を残します。GUI のサーバーはこのファイルの更新時刻を見張り、途絶えたら監視の停止として知らせます（下の「監視の停止とカメラの不調の見張り」）。
 - 録画とタイムラプスは、JPEG をパイプで FFmpeg に渡します。変換に成功した MP4 を保存先と同じファイルシステム内で公開します。
 - `activity.sqlite3` は行動マップ専用の別データベースです。

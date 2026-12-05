@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### 追加
+
+- 試作。ホームのライブ映像を、カメラの H.264 のまま（1080p・15fps、約0.44Mbps）届ける設定 `gui.live_h264` を足した。見ている間だけ FFmpeg でカメラへ RTSP をもう1本つなぎ、断片化 MP4 をブラウザーの MSE（iPhone・iPad は iOS 17.1 以降の ManagedMediaSource）で再生する。対応しない端末や、つながらないときは JPEG に戻る。既定は無効。方式の比較は docs/live-h264.md
+
 ## [1.12.1] - 2026-12-05
 
 ### 修正

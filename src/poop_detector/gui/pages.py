@@ -295,6 +295,7 @@ def render_home(
     absent_since: str | None = None,
     digest_id: str | None = None,
     night: date | None = None,
+    live_h264: bool = False,
 ) -> str:
     """ホーム。確認待ちの件数、今日の回数と給餌量、記録の入口、直近の確定記録、ライブ映像。
 
@@ -341,6 +342,7 @@ def render_home(
         away=away,
         digest_id=digest_id,
         night=night,
+        live_h264=live_h264,
         absent=list_time(absent_since) if absent_since else None,
         timezone=timezone_label(),
     )

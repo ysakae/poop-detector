@@ -24,7 +24,9 @@ from typing import Self
 
 import uvicorn
 
+from ..capture.h264_relay import H264Relay
 from ..capture.live_preview import LivePreview
+from ..config import load_connection_settings
 from ..errors import UserError
 from ..features.outages import OutageLog
 from ..features.sleep_store import SleepStore
@@ -93,6 +95,8 @@ class GuiApp:
     gemini_credits: GeminiCreditBoard = field(default_factory=GeminiCreditBoard)
     # 判定器が使える状態かの確認（管理 › 判定器とモデル）。しばらく使い回す。
     judge_readiness: JudgeReadiness = field(default_factory=JudgeReadiness)
+    # ホームのライブ映像を H.264 のまま中継する（gui.live_h264）。None なら JPEG だけ。
+    h264: H264Relay | None = None
 
     def csrf_for(self, session_id: str) -> str:
         """セッションの CSRF トークン。セッションの ID と鍵の HMAC で、ID そのものは出さない。"""
@@ -161,6 +165,8 @@ class GuiServer:
 
     def server_close(self) -> None:
         self.socket.close()
+        if self.app.h264 is not None:
+            self.app.h264.close()
 
     def __enter__(self) -> Self:
         return self
@@ -190,6 +196,11 @@ def listen(host: str, port: int) -> socket.socket:
             ) from None
         raise
     return listener
+
+
+def _camera_url() -> str:
+    """中継を始めるときに .env（か環境変数）からカメラの URL を読む。ログには出さない。"""
+    return load_connection_settings()["POOP_RTSP_URL"]
 
 
 def make_server(
@@ -245,6 +256,7 @@ def make_server(
         push_keys=PushKeys(root),
         outages=OutageLog(database),
         sleep=SleepStore(database),
+        h264=H264Relay(_camera_url) if web.live_h264 else None,
     )
     return GuiServer(app, listener, web, limits)
 

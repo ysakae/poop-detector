@@ -1,6 +1,7 @@
 "use strict";
 
 const image = document.querySelector("#live-frame");
+const video = document.querySelector("#live-video");
 const frameStatus = document.querySelector("#live-frame-status");
 const judgment = document.querySelector("#live-judgment");
 const reason = document.querySelector("#live-reason");
@@ -20,6 +21,12 @@ let startedAt = 0;
 const FIRST_FRAME_TIMEOUT_MS = 4000;
 const STATUS_TIMEOUT_MS = 4000;
 let useSnapshots = false;
+
+// カメラの H.264 のまま再生する（static/live_h264.js）。設定（gui.live_h264）で有効にしたときだけで、
+// 端末が対応していないか、最初の再生が始まらなければ、この画面では JPEG に戻す。
+let useH264 = view.dataset.h264 === "1" && Boolean(window.liveH264?.supported());
+let h264Active = false;
+let h264Playing = false;
 
 // 通信を抑える工夫。外の回線で見るときは、映像を1秒に SAVER_FPS コマまでにする。
 // 端末が回線の種類やデータセーバーを教えてくれるとき（Android の Chrome など）は自動で抑え、
@@ -113,7 +120,7 @@ function showMaximized(maximized) {
     const label = maximized ? "全画面を終了" : "全画面表示";
     maximizeButton.setAttribute("aria-label", label);
     maximizeButton.title = label;
-    if (!maximized && image.hidden) controls.hidden = true;
+    if (!maximized && image.hidden && video.hidden) controls.hidden = true;
 }
 
 function setFallback(maximized) {
@@ -158,6 +165,7 @@ function toggleMaximized() {
 maximizeButton.addEventListener("click", toggleMaximized);
 // 動画と同じく、映像のダブルクリックでも全画面を切り替える。
 image.addEventListener("dblclick", toggleMaximized);
+video.addEventListener("dblclick", toggleMaximized);
 document.addEventListener("fullscreenchange", () => {
     if (document.fullscreenElement === view) {
         // 遅れて全画面になったときは、画面いっぱいに広げた表示を外して全画面に任せる。
@@ -171,7 +179,38 @@ document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && view.classList.contains("live-maximized")) setFallback(false);
 });
 
+// H.264 の受け取りを止める。hide がなければ枠を残す（画面の外へスクロールしたとき）。
+function stopH264(hide) {
+    window.liveH264?.stop();
+    h264Active = false;
+    h264Playing = false;
+    if (hide) video.hidden = true;
+}
+
+function startH264() {
+    if (h264Active) return;
+    h264Active = true;
+    window.liveH264.start(video, {
+        onPlaying() {
+            h264Playing = true;
+            image.removeAttribute("src");
+            image.hidden = true;
+            video.hidden = false;
+            controls.hidden = false;
+            showAge(new Date().toISOString());
+        },
+        onEnd({ played }) {
+            stopH264(true);
+            // 一度も映らなければ JPEG に戻し、映っていた配信が切れたならつなぎ直す。
+            if (!played) useH264 = false;
+            retryAt = played ? Date.now() + 2000 : 0;
+            startStream();
+        },
+    });
+}
+
 function stopStream() {
+    stopH264(true);
     image.removeAttribute("src");
     image.hidden = true;
     // 最大化の間は、映像が途切れても元に戻せるようにボタンを残す。
@@ -181,6 +220,10 @@ function stopStream() {
 function startStream() {
     const now = Date.now();
     if (document.hidden || offscreen || now < retryAt) return;
+    if (useH264) {
+        startH264();
+        return;
+    }
     if (image.hasAttribute("src")) {
         if (!useSnapshots || (!image.complete && now - startedAt < FIRST_FRAME_TIMEOUT_MS)) return;
     }
@@ -201,6 +244,7 @@ if ("IntersectionObserver" in window) {
         if (offscreen) {
             // 映像の枠は隠さずに受け取りだけを止める（枠が縮むと、スクロールの位置がずれる）。
             image.removeAttribute("src");
+            stopH264(false);
         } else {
             startStream();
         }
@@ -239,6 +283,19 @@ async function updateStreamStatus() {
         if (!response.ok) throw new Error();
         const { frame_time: stamp, tray_state: trayState } = await response.json();
         if (document.hidden || offscreen) return;
+        if (useH264) {
+            // 監視の JPEG（stamp）は要求していないので、H.264 の再生だけで表示を決める。
+            startStream();
+            if (!h264Playing) {
+                frameStatus.textContent = waiting;
+                return;
+            }
+            showAge(new Date().toISOString());
+            frameStatus.textContent = "カメラから直接受信中（H.264）"
+                + (trayState === "searching" ? " ／ トレーの位置を確認中・判定保留" : "")
+                + (trayState === "tracking" ? " ／ トレーを追従中" : "");
+            return;
+        }
         if (!stamp) {
             if (!image.hidden || Date.now() - startedAt >= FIRST_FRAME_TIMEOUT_MS) stopStream();
         } else if (!useSnapshots && image.hasAttribute("src") && !image.naturalWidth

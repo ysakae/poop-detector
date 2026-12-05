@@ -6,8 +6,10 @@
     <button type="button" class="secondary" id="live-saver" aria-pressed="false">通信を節約<small>1秒に2コマ</small></button>
   </div>
   <div class="live-grid">
-    <figure class="live-view" id="live-view">
+    {#- data-h264 があれば、カメラの H.264 のまま <video> で再生し、使えなければ JPEG の <img> に戻る。 -#}
+    <figure class="live-view" id="live-view"{% if live_h264 %} data-h264="1"{% endif %}>
       <div class="live-stage">
+        <video id="live-video" aria-label="現在のカメラ映像" muted playsinline disableremoteplayback hidden></video>
         <img id="live-frame" alt="現在のカメラ映像" hidden>
         {#- 動画の画面（ブラウザーの標準の操作バー）にそろえ、映像の下端に重ねて右に全画面のボタンを置く。 -#}
         <div class="live-controls" id="live-controls" hidden>
@@ -28,4 +30,5 @@
     </div>
   </div>
 </section>
+{% if live_h264 %}<script src="{{ asset('live_h264.js') }}" defer></script>{% endif %}
 <script src="{{ asset('live.js') }}" defer></script>
