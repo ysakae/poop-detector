@@ -44,13 +44,13 @@ def page(server, cookie, path=PAGE):
 
 def form_fields(html):
     """画面のフォームに入っている値（送信されるもの）を取り出す。"""
-    fields = dict(re.findall(r'name="([a-z_]+)" value="([^"]*)"', html))
-    checked = set(re.findall(r'name="([a-z_]+)" value="true" checked', html))
-    for name in re.findall(r'type="checkbox" name="([a-z_]+)"', html):
+    fields = dict(re.findall(r'name="([a-z0-9_]+)" value="([^"]*)"', html))
+    checked = set(re.findall(r'name="([a-z0-9_]+)" value="true" checked', html))
+    for name in re.findall(r'type="checkbox" name="([a-z0-9_]+)"', html):
         if name not in checked:
             fields.pop(name, None)
     for name, value in re.findall(
-        r'<select name="([a-z_]+)">.*?<option value="([^"]*)" selected', html, re.S
+        r'<select name="([a-z0-9_]+)">.*?<option value="([^"]*)" selected', html, re.S
     ):
         fields[name] = value
     return fields

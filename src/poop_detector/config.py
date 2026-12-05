@@ -859,7 +859,7 @@ class Config:
     gui_trusted_proxies: str = DEFAULT_TRUSTED_PROXIES
     gui_session_idle_hours: float = 168
     gui_session_max_days: float = 30
-    gui_live_h264: bool = False
+    gui_live_h264: bool = True
     gui_theme: str = "professional"
 
     def __post_init__(self) -> None:

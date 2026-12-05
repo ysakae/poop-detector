@@ -31,7 +31,7 @@ let pumping = false;
 const inflight = new Set(); // 取得中の要求（止めるときに使う AbortController）
 let lastStart = 0; // 最後に要求を送った時刻（1秒あたりのコマ数を抑える）
 
-// カメラの H.264 のまま再生する（static/live_h264.js）。設定（gui.live_h264）で有効にしたときだけで、
+// カメラの H.264 のまま再生する（static/live_h264.js）。設定（gui.live_h264。既定で有効）で無効にしていなければ使い、
 // 端末が対応していないか、映らないうちに失敗したら、この画面では JPEG を1枚ずつ取りに行く方式に戻す。
 let useH264 = view.dataset.h264 === "1" && Boolean(window.liveH264?.supported());
 let h264Active = false;
