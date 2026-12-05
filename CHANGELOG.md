@@ -4,14 +4,16 @@
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-06
+
 ### 変更
 
-- ホームのライブ映像を、カメラの H.264 のまま届ける設定 `gui.live_h264` を既定で有効にした。見ている間だけカメラへ RTSP をもう1本つなぐ。対応しない端末や、つながらないときはこれまでどおり JPEG を1枚ずつ取りに行く。カメラへの接続を増やしたくなければ `gui.live_h264: false` にする
-- ホームのライブ映像を H.264 で受け取っている間は「通信を節約」のボタンを出さないようにした。H.264（約0.44Mbps）は節約のときの JPEG（1秒に2コマで約0.64Mbps）より通信が少なく、押しても何も変わらなかったため。JPEG に戻ったときは、これまでどおり出す
+- ホームのライブ映像を、カメラの H.264 のまま届ける設定 `gui.live_h264` を既定で有効にした。見ている間だけカメラへ RTSP をもう1本つなぐ。対応しない端末や、つながらないときはこれまでどおり JPEG を1枚ずつ取りに行く。カメラへの接続を増やしたくなければ `gui.live_h264: false` にする（#409）
+- ホームのライブ映像を H.264 で受け取っている間は「通信を節約」のボタンを出さないようにした。H.264（約0.44Mbps）は節約のときの JPEG（1秒に2コマで約0.64Mbps）より通信が少なく、押しても何も変わらなかったため。JPEG に戻ったときは、これまでどおり出す（#410）
 
 ### 修正
 
-- PyPI に新しい版を公開した直後に「管理 › 稼働状況 › 更新する」を押すと、uv の索引のキャッシュが公開前の内容のままで「その版の poop-detector がない」と失敗する問題を修正。更新のインストールで poop-detector の索引だけを取り直す（`--refresh-package`）ようにした
+- PyPI に新しい版を公開した直後に「管理 › 稼働状況 › 更新する」を押すと、uv の索引のキャッシュが公開前の内容のままで「その版の poop-detector がない」と失敗する問題を修正。更新のインストールで poop-detector の索引だけを取り直す（`--refresh-package`）ようにした（#408）
 
 ## [1.13.0] - 2026-12-05
 
@@ -327,7 +329,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.13.0...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.14.0...HEAD
+[1.14.0]: https://github.com/ysakae/poop-detector/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/ysakae/poop-detector/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/ysakae/poop-detector/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/ysakae/poop-detector/compare/v1.11.1...v1.12.0
