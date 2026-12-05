@@ -54,8 +54,8 @@ window.liveH264 = (() => {
             controller.abort();
             video.removeEventListener("playing", shown);
             if (objectUrl) {
-                video.removeAttribute("src");
-                video.load();
+                // 最後に映したコマは消さずに残す（<video> の src は次の start で差し替える）。
+                video.pause();
                 URL.revokeObjectURL(objectUrl);
             }
         }

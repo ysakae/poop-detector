@@ -4,13 +4,12 @@ import json
 import os
 import threading
 import time
-from contextlib import closing
-from http.client import HTTPConnection
+from urllib.parse import quote
 
 import cv2
 import numpy as np
 import pytest
-from support import request, session_cookie
+from support import exchange, request, session_cookie
 
 from poop_detector.capture.live_preview import LivePreview
 from poop_detector.gui.assets import asset_url
@@ -162,182 +161,215 @@ def test_preview_keeps_consecutive_camera_frames(tmp_path):
         assert decoded[0, 0, 0] == tick * 20
 
 
-def test_live_stream_requires_session_and_same_site(gui):
+# --- 1枚ずつ取りに来る配信（/live/next） ---
+
+
+def test_live_next_requires_session_and_same_site(gui):
     server, _, _ = gui
     for headers, auth in (
         ({}, False),
         ({"Host": "example.com"}, True),
         ({"Sec-Fetch-Site": "cross-site"}, True),
     ):
-        assert request(server, "GET", "/live/stream", headers=headers, auth=auth)[0] == 403
+        assert request(server, "GET", "/live/next", headers=headers, auth=auth)[0] == 403
 
 
-def test_live_stream_sends_new_frames_on_one_request(gui):
-    server, store, _ = gui
-    preview = LivePreview(store.root)
-    frame = np.zeros((60, 100, 3), dtype=np.uint8)
-
-    with closing(HTTPConnection(*server.server_address, timeout=2)) as conn:
-        conn.request("GET", "/live/stream", headers=session_cookie(server))
-        response = conn.getresponse()
-        assert response.status == 200
-        assert response.getheader("Content-Type") == "multipart/x-mixed-replace; boundary=frame"
-        assert response.getheader("Cache-Control") == "no-store"
-        for tick in range(2):
-            frame.fill(tick * 120)
-            preview.publish(frame, now=tick / 20)
-            assert response.readline() == b"--frame\r\n"
-            assert response.readline() == b"Content-Type: image/jpeg\r\n"
-            length = int(response.readline().split(b":", 1)[1])
-            assert response.readline() == b"\r\n"
-            jpg = response.read(length)
-            decoded = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
-            assert decoded[0, 0, 0] == tick * 120
-            assert response.read(2) == b"\r\n"
-
-
-def test_live_status_does_not_start_preview(gui):
-    server, store, _ = gui
-    preview = LivePreview(store.root)
-    status, body = request(server, "GET", "/live/status")
-    assert status == 200
-    assert json.loads(body) == {"frame_time": None, "tray_state": "fixed"}
-    assert not preview.request_path.exists()
-    assert (
-        request(server, "GET", "/live/status", headers={"Sec-Fetch-Site": "cross-site"})[0] == 403
-    )
-
-
-def test_live_stream_rechecks_session(gui, monkeypatch):
+def test_live_next_returns_the_newest_frame_and_waits_for_a_new_one(gui, monkeypatch):
     from poop_detector.gui import live_stream
 
-    monkeypatch.setattr(live_stream, "SESSION_CHECK_INTERVAL", 0.15)
+    monkeypatch.setattr(live_stream, "NEXT_WAIT", 0.3)
     server, store, _ = gui
     preview = LivePreview(store.root)
-    cookie = session_cookie(server)
-    frame = np.zeros((60, 100, 3), dtype=np.uint8)
-    with closing(HTTPConnection(*server.server_address, timeout=2)) as conn:
-        conn.request("GET", "/live/stream", headers=cookie)
-        response = conn.getresponse()
-        assert response.status == 200
+    frame = np.full((60, 100, 3), 40, dtype=np.uint8)
+    # 監視の画像がないときは 503。
+    assert exchange(server, "GET", "/live/next")[0] == 503
+    assert preview.request_path.exists()  # 監視に書き出しを頼む
+    preview.publish(frame)
+
+    status, headers, body = exchange(server, "GET", "/live/next")
+    assert status == 200
+    assert headers["Content-Type"] == "image/jpeg"
+    assert headers["Cache-Control"] == "no-store"
+    stamp = headers["X-Frame-Time"]
+    decoded = cv2.imdecode(np.frombuffer(body, np.uint8), cv2.IMREAD_COLOR)
+    assert decoded[0, 0, 0] == 40
+
+    # 受け取ったコマより新しいものがなければ、待ってから 204 を返す。
+    started = time.monotonic()
+    assert exchange(server, "GET", f"/live/next?after={quote(stamp)}")[0] == 204
+    assert time.monotonic() - started >= 0.3
+
+    # 待っている間に新しいコマができれば、すぐ返す。
+    def publish_later():
+        time.sleep(0.1)
+        frame.fill(200)
         preview.publish(frame)
-        assert response.readline() == b"--frame\r\n"
-        server.app.sessions.revoke(cookie["Cookie"].split("=", 1)[1])
-        assert response.read().endswith(b"\r\n--frame--\r\n")
+
+    thread = threading.Thread(target=publish_later)
+    thread.start()
+    status, headers, body = exchange(server, "GET", f"/live/next?after={quote(stamp)}")
+    thread.join()
+    assert status == 200
+    assert headers["X-Frame-Time"] != stamp
+    assert cv2.imdecode(np.frombuffer(body, np.uint8), cv2.IMREAD_COLOR)[0, 0, 0] == 200
 
 
-def test_live_panel_recovers_when_stream_never_delivers_an_image(gui):
-    playwright = pytest.importorskip("playwright.sync_api")
+def test_live_next_tells_the_tray_state(gui):
     server, store, _ = gui
     preview = LivePreview(store.root)
     preview.request_frame()
-    frame = np.full((60, 100, 3), 190, dtype=np.uint8)
-    frame[:, :50] = (150, 115, 60)
+    preview.publish(np.zeros((60, 100, 3), dtype=np.uint8))
+    preview.set_tray_state("searching")
+    assert exchange(server, "GET", "/live/next")[1]["X-Tray-State"] == "searching"
+
+
+class Camera:
+    """監視の代わりに、要求があるときだけ通し番号を描いたコマを書き出す。
+
+    コマの左上に番号を白黒の16ビットで描き、ブラウザーの canvas で読んで遅れを測る。
+    """
+
+    BLOCK = 12
+
+    def __init__(self, root, fps=15, size=(360, 640)):
+        self.preview = LivePreview(root)
+        self.fps = fps
+        y, x = np.mgrid[0 : size[0], 0 : size[1]]
+        self.base = np.dstack(
+            [(x * 0.3 + y * 0.2) % 255, (x * 0.1 + 80) % 255, (y * 0.5 + 40) % 255]
+        ).astype(np.int16)
+        self.number = 0
+        self.running = threading.Event()
+        self.running.set()
+        self.stopped = threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def frame(self, number):
+        # 細かい揺らぎを足して、実際のカメラのコマ（640px で約40KB）に近い大きさにする。
+        noise = np.random.default_rng(number).integers(-22, 23, self.base.shape)
+        frame = np.clip(self.base + noise, 0, 255).astype(np.uint8)
+        for bit in range(16):
+            frame[: self.BLOCK, bit * self.BLOCK : (bit + 1) * self.BLOCK] = (
+                255 if number >> bit & 1 else 0
+            )
+        return frame
+
+    def _run(self):
+        while not self.stopped.is_set():
+            if self.running.is_set():
+                self.number += 1
+                self.preview.publish(self.frame(self.number))
+            time.sleep(1 / self.fps)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *args):
+        self.stopped.set()
+        self.thread.join()
+
+
+READ_PANEL = """() => {
+    const image = document.querySelector('#live-frame');
+    const state = {hidden: image.hidden, badge: document.querySelector('#live-age').textContent,
+        stale: document.querySelector('#live-age').hasAttribute('data-stale'), number: null};
+    if (!image.hidden && image.naturalWidth) {
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const context = canvas.getContext('2d');
+        context.drawImage(image, 0, 0);
+        let number = 0;
+        for (let bit = 0; bit < 16; bit++) {
+            if (context.getImageData(bit * 12 + 6, 6, 1, 1).data[0] > 127) number |= 1 << bit;
+        }
+        state.number = number;
+    }
+    return state;
+}"""
+SHOWN = "() => { const i = document.querySelector('#live-frame'); return !i.hidden && i.naturalWidth > 0; }"
+
+
+def open_home(runtime, server, *, throttle_kbps=None):
     host, port = server.server_address
     url = f"http://{host}:{port}"
     name, value = session_cookie(server)["Cookie"].split("=", 1)
-
-    def publish_before_status(route):
-        preview.request_frame()
-        preview.publish(frame)
-        route.continue_()
-
-    with playwright.sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page()
-        page.context.add_cookies([{"name": name, "value": value, "url": url}])
-        # 配信の要求を保留して、サーバーに新しい JPEG があっても画像が届かない状況を作る。
-        page.route("**/live/stream*", lambda route: None)
-        page.route("**/live/status", publish_before_status)
-        page.goto(url, wait_until="domcontentloaded")
-        page.wait_for_function("document.querySelector('#live-frame').hasAttribute('src')")
-        assert page.locator("#live-frame").is_hidden()
-        page.wait_for_function(
-            """() => {
-                const image = document.querySelector('#live-frame');
-                return !image.hidden && image.naturalWidth === 100;
-            }""",
-            timeout=8000,
+    browser = runtime.chromium.launch()
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.context.add_cookies([{"name": name, "value": value, "url": url}])
+    if throttle_kbps:
+        cdp = page.context.new_cdp_session(page)
+        cdp.send("Network.enable")
+        cdp.send(
+            "Network.emulateNetworkConditions",
+            {
+                "offline": False,
+                "latency": 150,
+                "downloadThroughput": throttle_kbps * 1000 / 8,
+                "uploadThroughput": 2_000_000 / 8,
+            },
         )
+    page.goto(url, wait_until="domcontentloaded")
+    return browser, page
+
+
+def test_live_panel_keeps_up_on_a_slow_connection(gui):
+    """外出時の細い回線でも、映像が遅れていかず、消えない（#350 のあとに再発したブラックアウト）。
+
+    1本の接続に流し続ける配信では、送りきれないコマが途中にたまって遅れが1秒に0.5秒ずつ伸び、
+    送信が詰まった配信をサーバーが閉じるたびに映像が消えていた。
+    """
+    playwright = pytest.importorskip("playwright.sync_api")
+    server, store, _ = gui
+    with Camera(store.root) as camera, playwright.sync_playwright() as runtime:
+        browser, page = open_home(runtime, server, throttle_kbps=2000)
+        page.wait_for_function(SHOWN, timeout=10000)
+        lags = []
+        for _ in range(16):
+            page.wait_for_timeout(1000)
+            state = page.evaluate(READ_PANEL)
+            assert not state["hidden"], lags
+            lags.append((camera.number - state["number"]) / camera.fps)
+        browser.close()
+    assert max(lags) < 1.5, lags
+
+
+def test_live_panel_keeps_the_last_frame_while_the_camera_is_away(gui):
+    playwright = pytest.importorskip("playwright.sync_api")
+    server, store, _ = gui
+    with Camera(store.root) as camera, playwright.sync_playwright() as runtime:
+        browser, page = open_home(runtime, server)
+        page.wait_for_function(SHOWN, timeout=10000)
+        # カメラが止まっても映像を消さず、最後のコマに古さを示す。
+        camera.running.clear()
+        page.wait_for_function(
+            "() => document.querySelector('#live-age').hasAttribute('data-stale')", timeout=10000
+        )
+        state = page.evaluate(READ_PANEL)
+        assert not state["hidden"]
+        assert state["badge"].endswith("秒前の映像")
+        # 戻れば、取りに行き直して新しいコマを出す。
+        camera.running.set()
+        page.wait_for_function(
+            "() => !document.querySelector('#live-age').hasAttribute('data-stale')", timeout=10000
+        )
+        assert page.evaluate(READ_PANEL)["number"] > 0
+        browser.close()
+
+
+def test_live_saver_fetches_at_most_two_frames_a_second(gui):
+    playwright = pytest.importorskip("playwright.sync_api")
+    server, store, _ = gui
+    with Camera(store.root), playwright.sync_playwright() as runtime:
+        browser, page = open_home(runtime, server)
+        page.wait_for_function(SHOWN, timeout=10000)
         playwright.expect(page.locator("#live-saver")).to_have_attribute("aria-pressed", "false")
-        with page.expect_request("**/live/frame*"):
-            pass
-        with page.expect_request("**/live/stream?fps=2&t=*"):
-            page.locator("#live-saver").click()
+        page.locator("#live-saver").click()
+        playwright.expect(page.locator("#live-saver")).to_have_attribute("aria-pressed", "true")
+        page.wait_for_timeout(600)
+        times = []
+        page.on("request", lambda req: "/live/next" in req.url and times.append(time.monotonic()))
+        page.wait_for_timeout(3000)
         browser.close()
-
-
-def test_live_panel_retries_when_status_request_stalls(gui):
-    playwright = pytest.importorskip("playwright.sync_api")
-    server, store, _ = gui
-    preview = LivePreview(store.root)
-    frame = np.full((60, 100, 3), 190, dtype=np.uint8)
-    host, port = server.server_address
-    url = f"http://{host}:{port}"
-    name, value = session_cookie(server)["Cookie"].split("=", 1)
-
-    with playwright.sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page()
-        page.context.add_cookies([{"name": name, "value": value, "url": url}])
-
-        def publish_before_status(route):
-            preview.request_frame()
-            preview.publish(frame)
-            route.continue_()
-
-        page.route("**/live/status", publish_before_status)
-        # 復帰時に通信が応答しなくなった状況を、最初の要求を保留して再現する。
-        page.route("**/live/status", lambda route: None, times=1)
-        page.route("**/live/stream*", lambda route: None)
-        page.goto(url, wait_until="domcontentloaded")
-        playwright.expect(page.locator("#live-frame")).to_be_visible(timeout=12000)
-        assert page.locator("#live-frame").evaluate("(image) => image.naturalWidth") == 100
-        browser.close()
-
-
-def test_live_panel_reconnects_after_stream_ends(gui):
-    playwright = pytest.importorskip("playwright.sync_api")
-    server, store, _ = gui
-    preview = LivePreview(store.root)
-    frame = np.full((60, 100, 3), 190, dtype=np.uint8)
-    host, port = server.server_address
-    url = f"http://{host}:{port}"
-    name, value = session_cookie(server)["Cookie"].split("=", 1)
-    camera_up = threading.Event()
-    camera_up.set()
-    stopped = threading.Event()
-
-    def camera():
-        # 監視の代わりに、要求があるときだけ最新のコマを書き出す。
-        while not stopped.is_set():
-            if camera_up.is_set():
-                preview.publish(frame)
-            time.sleep(0.05)
-
-    thread = threading.Thread(target=camera, daemon=True)
-    thread.start()
-    shown = """() => {
-        const image = document.querySelector('#live-frame');
-        return !image.hidden && image.naturalWidth === 100;
-    }"""
-    try:
-        with playwright.sync_playwright() as runtime:
-            browser = runtime.chromium.launch()
-            page = browser.new_page()
-            page.context.add_cookies([{"name": name, "value": value, "url": url}])
-            streams = []
-            page.on("request", lambda req: "/live/stream" in req.url and streams.append(req.url))
-            page.goto(url, wait_until="domcontentloaded")
-            page.wait_for_function(shown, timeout=8000)
-            # カメラが数秒止まると、サーバーは配信を閉じる。
-            camera_up.clear()
-            page.wait_for_function("document.querySelector('#live-frame').hidden", timeout=10000)
-            camera_up.set()
-            # 同じ URL を開き直すと、ブラウザーは閉じた配信の画像を使い回して要求を送らない。
-            page.wait_for_function(shown, timeout=10000)
-            assert len(set(streams)) >= 2
-            browser.close()
-    finally:
-        stopped.set()
-        thread.join()
+    assert 4 <= len(times) <= 7, times

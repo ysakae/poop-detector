@@ -9,12 +9,18 @@ from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
 
 from ..capture.h264_relay import STALL_SECONDS, START_SECONDS, H264Relay, Ready
-from .live_stream import SESSION_CHECK_INTERVAL, session_active
 
 if TYPE_CHECKING:
     from .server import GuiApp
 
+SESSION_CHECK_INTERVAL = 3.0  # 流している間も、ログアウトや無効にしたユーザーを確かめ直す間隔
 WAIT_SECONDS = 1.0  # 新しい断片を待つ1回の長さ（この間隔でセッションと停止を確かめる）
+
+
+def session_active(gui: "GuiApp", session_id: str) -> bool:
+    session = gui.sessions.lookup(session_id)
+    user = gui.accounts.users.get(session.user_id) if session and session.user_id else None
+    return user is not None and user.active
 
 
 async def h264_chunks(
