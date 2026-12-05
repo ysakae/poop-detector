@@ -4,13 +4,15 @@
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-05
+
 ### 追加
 
-- 試作。ホームのライブ映像を、カメラの H.264 のまま（1080p・15fps、約0.44Mbps）届ける設定 `gui.live_h264` を足した。見ている間だけ FFmpeg でカメラへ RTSP をもう1本つなぎ、断片化 MP4 をブラウザーの MSE（iPhone・iPad は iOS 17.1 以降の ManagedMediaSource）で再生する。対応しない端末や、つながらないときは JPEG を1枚ずつ取りに行く方式に戻る。既定は無効。方式の比較は docs/live-h264.md
+- 試作。ホームのライブ映像を、カメラの H.264 のまま（1080p・15fps、約0.44Mbps）届ける設定 `gui.live_h264` を足した。見ている間だけ FFmpeg でカメラへ RTSP をもう1本つなぎ、断片化 MP4 をブラウザーの MSE（iPhone・iPad は iOS 17.1 以降の ManagedMediaSource）で再生する。対応しない端末や、つながらないときは JPEG を1枚ずつ取りに行く方式に戻る。既定は無効。方式の比較は docs/live-h264.md（#406）
 
 ### 修正
 
-- 外出先の細い回線でホームのライブ映像を見ると、映像が数秒ずつ遅れていき、十数秒ごとに消える（ブラックアウト）問題を修正。映像を1本の接続に流し続ける形から、ブラウザーが1枚ずつ最新のコマを取りに行く形に変えた。2Mbps の回線を真似た測定では、遅れが最大8秒から0.5秒になり、映像は消えなくなった。途切れたときも最後の映像を消さず、「何秒前の映像」と示す
+- 外出先の細い回線でホームのライブ映像を見ると、映像が数秒ずつ遅れていき、十数秒ごとに消える（ブラックアウト）問題を修正。映像を1本の接続に流し続ける形から、ブラウザーが1枚ずつ最新のコマを取りに行く形に変えた。2Mbps の回線を真似た測定では、遅れが最大8秒から0.5秒になり、映像は消えなくなった。途切れたときも最後の映像を消さず、「何秒前の映像」と示す（#405）
 
 ## [1.12.1] - 2026-12-05
 
@@ -316,7 +318,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.12.1...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.13.0...HEAD
+[1.13.0]: https://github.com/ysakae/poop-detector/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/ysakae/poop-detector/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/ysakae/poop-detector/compare/v1.11.1...v1.12.0
 [1.11.1]: https://github.com/ysakae/poop-detector/compare/v1.11.0...v1.11.1
