@@ -51,17 +51,26 @@ def h264_gui(tmp_path, monkeypatch):
     thread.join()
 
 
-def test_setting_is_off_by_default_and_read_from_the_gui_section():
-    assert Config().gui_live_h264 is False
-    assert WebOptions.from_config(Config(gui_live_h264=True)).live_h264 is True
+def test_setting_is_on_by_default_and_read_from_the_gui_section():
+    assert Config().gui_live_h264 is True
+    assert WebOptions.from_config(Config()).live_h264 is True
+    assert WebOptions.from_config(Config(gui_live_h264=False)).live_h264 is False
 
 
-def test_h264_route_is_missing_while_disabled(gui):
-    server, _, _ = gui
-    assert server.app.h264 is None
-    assert request(server, "GET", "/live/h264")[0] == 404
-    _, page = request(server, "GET", "/")
-    assert b'data-h264="1"' not in page
+def test_h264_route_is_missing_while_disabled(tmp_path):
+    from poop_detector.gui import server as gui_server
+
+    server = gui_server.make_server(tmp_path, 0, web=WebOptions(live_h264=False))
+    thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
+    thread.start()
+    try:
+        assert server.app.h264 is None
+        assert request(server, "GET", "/live/h264")[0] == 404
+        _, page = request(server, "GET", "/")
+        assert b'data-h264="1"' not in page
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_h264_route_requires_session_and_same_site(h264_gui):
