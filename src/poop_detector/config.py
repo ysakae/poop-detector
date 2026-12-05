@@ -735,6 +735,14 @@ SETTINGS += (
         "1〜365 の数（ログインからこの日数が過ぎるとログアウト）",
     ),
     Setting(
+        "gui_live_h264",
+        "gui",
+        "live_h264",
+        bool,
+        _always,
+        "true または false（ホームのライブ映像をカメラの H.264 のまま届ける。カメラへ RTSP をもう1本つなぐ）",
+    ),
+    Setting(
         "gui_theme",
         "gui",
         "theme",
@@ -851,6 +859,7 @@ class Config:
     gui_trusted_proxies: str = DEFAULT_TRUSTED_PROXIES
     gui_session_idle_hours: float = 168
     gui_session_max_days: float = 30
+    gui_live_h264: bool = False
     gui_theme: str = "professional"
 
     def __post_init__(self) -> None:

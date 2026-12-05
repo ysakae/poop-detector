@@ -1,6 +1,7 @@
 "use strict";
 
 const image = document.querySelector("#live-frame");
+const video = document.querySelector("#live-video");
 const frameStatus = document.querySelector("#live-frame-status");
 const judgment = document.querySelector("#live-judgment");
 const reason = document.querySelector("#live-reason");
@@ -29,6 +30,13 @@ let shownUrl = null;
 let pumping = false;
 const inflight = new Set(); // 取得中の要求（止めるときに使う AbortController）
 let lastStart = 0; // 最後に要求を送った時刻（1秒あたりのコマ数を抑える）
+
+// カメラの H.264 のまま再生する（static/live_h264.js）。設定（gui.live_h264）で有効にしたときだけで、
+// 端末が対応していないか、映らないうちに失敗したら、この画面では JPEG を1枚ずつ取りに行く方式に戻す。
+let useH264 = view.dataset.h264 === "1" && Boolean(window.liveH264?.supported());
+let h264Active = false;
+let h264Playing = false;
+let h264Shown = false; // H.264 の映像を一度でも出したか（途切れても最後のコマを残す）
 
 // 通信を抑える工夫。外の回線で見るときは、映像を1秒に SAVER_FPS コマまでにする。
 // 端末が回線の種類やデータセーバーを教えてくれるとき（Android の Chrome など）は自動で抑え、
@@ -112,7 +120,7 @@ function showMaximized(maximized) {
     const label = maximized ? "全画面を終了" : "全画面表示";
     maximizeButton.setAttribute("aria-label", label);
     maximizeButton.title = label;
-    if (!maximized && image.hidden) controls.hidden = true;
+    if (!maximized && image.hidden && video.hidden) controls.hidden = true;
 }
 
 function setFallback(maximized) {
@@ -157,6 +165,7 @@ function toggleMaximized() {
 maximizeButton.addEventListener("click", toggleMaximized);
 // 動画と同じく、映像のダブルクリックでも全画面を切り替える。
 image.addEventListener("dblclick", toggleMaximized);
+video.addEventListener("dblclick", toggleMaximized);
 document.addEventListener("fullscreenchange", () => {
     if (document.fullscreenElement === view) {
         // 遅れて全画面になったときは、画面いっぱいに広げた表示を外して全画面に任せる。
@@ -197,6 +206,7 @@ async function showFrame(blob, headers) {
         return true;
     }
     image.src = url;
+    video.hidden = true; // H.264 から戻ったときは、JPEG が届いてから差し替える
     if (shownUrl) URL.revokeObjectURL(shownUrl);
     shownUrl = url;
     lastStamp = headers.get("X-Frame-Time") || "";
@@ -217,7 +227,7 @@ async function showFrame(blob, headers) {
 }
 
 function showWaiting(text) {
-    if (!shownUrl) {
+    if (!shownUrl && !h264Shown) {
         // まだ一度も映像を出していないときだけ、枠を隠して待っていることを示す。
         image.hidden = true;
         controls.hidden = !isMaximized();
@@ -303,7 +313,60 @@ async function pump() {
 
 function stopFetching() {
     for (const controller of inflight) controller.abort();
+    stopH264();
 }
+
+// H.264 の受け取りを止める。最後に映したコマは消さずに残す。
+function stopH264() {
+    if (!h264Active) return;
+    window.liveH264.stop();
+    h264Active = false;
+    h264Playing = false;
+}
+
+function startH264() {
+    if (h264Active || !active()) return;
+    h264Active = true;
+    window.liveH264.start(video, {
+        onPlaying() {
+            h264Playing = true;
+            h264Shown = true;
+            receivedAt = Date.now();
+            image.hidden = true;
+            video.hidden = false;
+            controls.hidden = false;
+            frameStatus.textContent = "カメラから直接受信中（H.264）";
+            showAge();
+        },
+        onEnd({ played }) {
+            h264Active = false;
+            h264Playing = false;
+            if (played) {
+                // 映っていた配信が切れた。最後のコマを残したまま、つなぎ直す。
+                showWaiting(waiting);
+                window.setTimeout(start, RETRY_MS);
+            } else {
+                // 一度も映らなければ、この画面では JPEG に戻す。
+                useH264 = false;
+                start();
+            }
+        },
+    });
+}
+
+// 映像の受け取りを始める（H.264 を使えればそちら、なければ JPEG）。
+function start() {
+    if (useH264) {
+        startH264();
+    } else {
+        pump();
+    }
+}
+
+// 再生が進んでいる間は、映像を受け取っているとみなす（「何秒前の映像」の表示に使う）。
+video.addEventListener("timeupdate", () => {
+    if (h264Playing) receivedAt = Date.now();
+});
 
 function showAge() {
     if (!receivedAt) return;
@@ -320,7 +383,7 @@ if ("IntersectionObserver" in window) {
         if (offscreen) {
             stopFetching();
         } else {
-            pump();
+            start();
         }
     }).observe(view);
 }
@@ -330,13 +393,13 @@ document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
         stopFetching();
     } else {
-        pump();
+        start();
         // タブやアプリを切り替えて戻ったときは、手放された Wake Lock を取り直す。
         if (isMaximized()) keepAwake(true);
     }
 });
 window.addEventListener("pagehide", stopFetching);
-window.addEventListener("pageshow", pump);
+window.addEventListener("pageshow", start);
 
 async function updateJudgment() {
     try {
@@ -366,7 +429,7 @@ async function updateJudgment() {
     }
 }
 
-pump();
+start();
 // 映像が途切れたときに古さの表示を進める。
 window.setInterval(showAge, 1000);
 updateJudgment();

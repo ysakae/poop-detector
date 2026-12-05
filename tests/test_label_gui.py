@@ -152,6 +152,7 @@ PROTECTED_PATHS = (
     "/activity/background?id=x",
     "/live/frame",
     "/live/next",
+    "/live/h264",
     "/live/assessment",
     "/clip-video?id=x",
     "/assets/live.js",

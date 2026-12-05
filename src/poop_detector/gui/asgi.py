@@ -62,6 +62,7 @@ from .access import (
 )
 from .auth_api import webauthn
 from .exchange import HTML, Exchange
+from .live_h264 import live_h264
 from .live_stream import live_next
 from .navigation import Viewer
 from .pages import save_failed_page
@@ -78,11 +79,15 @@ logger = logging.getLogger(__name__)
 TOO_MANY = "要求が多すぎます。しばらく待ってから開き直してください。"
 ACCESS_DENIED = "アクセスできません。ブラウザーで開き、パスキーでログインしてください。"
 MAX_FORM_BYTES = 16384
+# media-src の blob: は、ホームのライブ映像（static/live-h264.js）が MediaSource・ManagedMediaSource を
+# <video> に渡すために要る（URL.createObjectURL の blob: の URL。Chrome はメインのスレッドの MediaSource を
+# srcObject に渡せない）。blob: の URL は同じページのスクリプトしか作れず、script-src は 'self' のままなので、
+# ほかのサイトの映像や任意のスクリプトを読み込めるようにはならない。
 SECURITY_HEADERS = {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": (
-        "default-src 'none'; img-src 'self' blob:; media-src 'self'; "
+        "default-src 'none'; img-src 'self' blob:; media-src 'self' blob:; "
         "script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; "
         "form-action 'self'; frame-ancestors 'none'; base-uri 'none'; "
         "manifest-src 'self'; worker-src 'self'"
@@ -390,6 +395,7 @@ def create_app(gui: "GuiApp", site: Site, limits: RateLimits) -> Starlette:
         routes=[
             Route("/webauthn/{step:path}", webauthn, methods=["POST"]),
             Route("/live/next", live_next, methods=["GET"]),
+            Route("/live/h264", live_h264, methods=["GET"]),
             Route("/{path:path}", dispatch, methods=["GET", "POST"]),
         ],
         middleware=[

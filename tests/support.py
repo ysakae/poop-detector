@@ -4,8 +4,10 @@
 """
 
 import http.client
+import io
 import re
 import subprocess
+import threading
 from urllib.parse import urlencode
 from uuid import uuid4
 
@@ -168,6 +170,31 @@ def write_h264_video(
         assert process.wait() == 0
 
 
+def camera_like_h264(path, size, seconds=4):
+    """Eufy のカメラと同じ形（High・B フレームなし・2秒ごとのキーフレーム・15fps）の人工の映像。
+
+    FFmpeg か libx264 がなければ、そのテストを省く。
+    """
+    import shutil
+
+    import pytest
+
+    executable = shutil.which("ffmpeg")
+    if executable is None:
+        pytest.skip("FFmpeg が必要です")
+    encoded = subprocess.run(
+        [
+            executable, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+            "-i", f"testsrc2=size={size}:rate=15", "-t", str(seconds), "-c:v", "libx264",
+            "-profile:v", "high", "-bf", "0", "-g", "30", "-pix_fmt", "yuv420p", str(path),
+        ],
+        check=False,
+    )  # fmt: skip
+    if encoded.returncode:
+        pytest.skip("libx264 が必要です")
+    return path
+
+
 def add_clip(
     clips,
     start,
@@ -270,3 +297,79 @@ def setup_guide(server, store, *, birth=True, food_active=True):
         save_plan(database, clock)
     if not food_active:
         stop_food(database, food.id)
+
+
+def _box(kind, payload):
+    import struct
+
+    return struct.pack(">I4s", 8 + len(payload), kind) + payload
+
+
+def fmp4_init(profile=0x64, compat=0x00, level=0x28):
+    """FFmpeg が出す断片化 MP4 の先頭（ftyp と moov）に似せた最小の形。avcC だけ中身を持つ。"""
+    avcc = _box(b"avcC", bytes([1, profile, compat, level, 0xFF, 0xE0, 0x00]))
+    sample_entry = _box(b"avc1", bytes(78) + avcc)
+    stsd = _box(b"stsd", bytes(8) + sample_entry)
+    moov = _box(b"moov", _box(b"trak", _box(b"mdia", _box(b"minf", _box(b"stbl", stsd)))))
+    return _box(b"ftyp", b"isom\x00\x00\x02\x00isomiso6") + moov
+
+
+def fmp4_fragment(*, keyframe, payload, where="trun"):
+    """moof と mdat の組。キーフレームの印は trun の first_sample_flags か tfhd の既定に置く。"""
+    import struct
+
+    flags = 0x02000000 if keyframe else 0x01010000
+    if where == "trun":
+        tfhd = _box(b"tfhd", struct.pack(">II", 0x020000, 1))
+        trun = _box(b"trun", struct.pack(">IIiI", 0x000005, 1, 0, flags))
+    else:
+        tfhd = _box(b"tfhd", struct.pack(">III", 0x020020, 1, flags))
+        trun = _box(b"trun", struct.pack(">IIi", 0x000001, 1, 0))
+    moof = _box(b"moof", _box(b"mfhd", bytes(8)) + _box(b"traf", tfhd + trun))
+    return moof + _box(b"mdat", payload)
+
+
+class FakeProcess:
+    """FFmpeg の代わり。書き込まれた順に標準出力から読める。"""
+
+    def __init__(self):
+        self.pipe = _Pipe()
+        self.stdout = self.pipe
+        self.killed = threading.Event()
+
+    def poll(self):
+        return 0 if self.killed.is_set() else None
+
+    def kill(self):
+        self.killed.set()
+        self.pipe.close()
+
+    def wait(self, timeout=None):
+        return 0
+
+
+class _Pipe(io.RawIOBase):
+    def __init__(self):
+        self.data = bytearray()
+        self.ready = threading.Condition()
+        self.done = False
+
+    def write_bytes(self, data):
+        with self.ready:
+            self.data += data
+            self.ready.notify_all()
+
+    def close_writer(self):
+        with self.ready:
+            self.done = True
+            self.ready.notify_all()
+
+    def read1(self, size=-1):
+        with self.ready:
+            self.ready.wait_for(lambda: self.data or self.done)
+            chunk = bytes(self.data[:size])
+            del self.data[:size]
+            return chunk
+
+    def close(self):
+        self.close_writer()
