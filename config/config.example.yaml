@@ -188,8 +188,8 @@ gui:
   session_idle_hours: 168
   # ログインからこの日数が過ぎると、使っていてもログアウトする
   session_max_days: 30
-  # ホームのライブ映像を、カメラの H.264 のまま（1080p・15fps）届ける試作。見ている間だけ
+  # ホームのライブ映像を、カメラの H.264 のまま（1080p・15fps）届ける。見ている間だけ
   # カメラへ RTSP をもう1本つなぐ。対応しない端末は JPEG に戻る。docs/live-h264.md
-  live_h264: false
+  live_h264: true
   # 以前のデザインテーマ（professional か dog）。デザインを1つにしたので、いまは使いません
   theme: professional

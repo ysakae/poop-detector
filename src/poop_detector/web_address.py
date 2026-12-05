@@ -88,7 +88,7 @@ class WebOptions:
     session_idle_hours: float = 168
     session_max_days: float = 30
     # ホームのライブ映像を、カメラの H.264 のまま届ける（capture/h264_relay.py）。
-    live_h264: bool = False
+    live_h264: bool = True
 
     @classmethod
     def from_config(cls, config: "Config", *, port: int | None = None) -> Self:
