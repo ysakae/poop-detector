@@ -1,15 +1,15 @@
 """GUI の応答の圧縮の回帰テスト。
 
 リバースプロキシ（Tailscale Serve など）が圧縮しなくても、モバイル回線での転送量を減らす。
-文字の応答だけを圧縮し、ライブ映像・画像・動画は圧縮せずにそのまま流す。
+文字の応答だけを圧縮し、ライブ映像の JPEG・画像・動画は圧縮せずにそのまま返す。
 """
 
 import gzip
-from contextlib import closing
-from http.client import HTTPConnection
 
-from support import exchange, session_cookie
+import numpy as np
+from support import exchange
 
+from poop_detector.capture.live_preview import LivePreview
 from poop_detector.gui.asgi import UNCOMPRESSED
 from poop_detector.gui.assets import asset_url
 
@@ -55,13 +55,15 @@ def test_images_are_sent_as_they_are(gui):
     assert body.startswith(b"\xff\xd8")
 
 
-def test_live_stream_and_videos_are_not_compressed(gui):
-    """ライブ映像は少しずつ流すので、圧縮でまとめて遅らせない。"""
-    assert "multipart/*" in UNCOMPRESSED
+def test_live_frames_and_videos_are_not_compressed(gui):
+    """ライブ映像の JPEG と動画はもともと圧縮されているので、gzip を重ねない。"""
+    assert "image/jpeg" in UNCOMPRESSED
     assert "video/*" in UNCOMPRESSED
-    server, _, _ = gui
-    with closing(HTTPConnection(*server.server_address, timeout=2)) as conn:
-        conn.request("GET", "/live/stream", headers={**session_cookie(server), **GZIP})
-        response = conn.getresponse()
-        assert response.status == 200
-        assert response.getheader("Content-Encoding") is None
+    server, store, _ = gui
+    preview = LivePreview(store.root)
+    preview.request_frame()
+    preview.publish(np.zeros((60, 100, 3), dtype=np.uint8))
+    status, headers, body = exchange(server, "GET", "/live/next", headers=GZIP)
+    assert status == 200
+    assert "Content-Encoding" not in headers
+    assert body.startswith(b"\xff\xd8")

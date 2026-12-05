@@ -1,80 +1,64 @@
-"""監視の最新JPEGを、認証済みブラウザーへ1つの接続で配信する。"""
+"""監視の最新JPEGを、ブラウザーが1枚ずつ取りに来る形で配信する。
+
+ブラウザーは1枚を受け取って表示してから、次の1枚を要求する（static/live.js）。返すのは
+いつもその時点の最新のコマなので、回線が細ければコマ数が減るだけで、遅れはたまらない。
+
+以前は1本の接続に新しいコマを流し続けていた（MJPEG）。外の細い回線では、送りきれないコマが
+途中（Tailscale Serve などのプロキシや端末）にたまって映像が1秒に0.5秒ずつ遅れていき、
+送信が詰まった配信をサーバーが閉じるたびに映像が消えていた。
+"""
 
 import asyncio
 import time
-from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
-from starlette.responses import Response, StreamingResponse
+from starlette.responses import Response
 
-from ..capture.live_preview import FRAME_INTERVAL, FRAME_MAX_AGE
+from ..capture.live_preview import FRAME_INTERVAL
 
 if TYPE_CHECKING:
+    from ..capture.live_preview import LivePreview
     from .server import GuiApp
 
-SESSION_CHECK_INTERVAL = 3.0
-REQUEST_INTERVAL = 1.0
-# ブラウザーが ?fps= で指定できるコマ数の範囲（1秒あたり）。外の回線では少なく受け取る。
-MIN_FPS, MAX_FPS = 1, 30
+# 新しいコマがなければ、この秒数まで待ってから 204 を返す（受け取ったコマの次を待つ長さ）。
+NEXT_WAIT = 2.0
 
 
-def send_interval(value: str | None) -> float | None:
-    """?fps= の値から、コマを送る最短の間隔（秒）。指定がない・正しくなければ None（すぐ送る）。"""
-    if not value or not value.isdigit() or not MIN_FPS <= int(value) <= MAX_FPS:
-        return None
-    return 1 / int(value)
-
-
-def session_active(gui: "GuiApp", session_id: str) -> bool:
-    session = gui.sessions.lookup(session_id)
-    user = gui.accounts.users.get(session.user_id) if session and session.user_id else None
-    return user is not None and user.active
-
-
-async def live_frames(
-    gui: "GuiApp", session_id: str, interval: float | None = None
-) -> AsyncIterator[bytes]:
-    """新しいコマを送り続ける。interval があれば、コマとコマの間をそれだけ空ける。"""
-    preview = gui.preview
-    last_stamp = None
-    last_frame = time.monotonic()
-    next_request = last_frame + REQUEST_INTERVAL
-    next_check = last_frame + SESSION_CHECK_INTERVAL
-    while (now := time.monotonic()) - last_frame < FRAME_MAX_AGE:
-        if now >= next_check:
-            if not await run_in_threadpool(session_active, gui, session_id):
-                break
-            next_check = now + SESSION_CHECK_INTERVAL
-        if now >= next_request:
-            await run_in_threadpool(preview.request_frame)
-            next_request = now + REQUEST_INTERVAL
-        frame = await run_in_threadpool(preview.latest, last_stamp)
-        if frame is not None:
-            jpeg, last_stamp = frame
-            last_frame = now
-            header = f"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: {len(jpeg)}\r\n\r\n"
-            yield header.encode("ascii") + jpeg + b"\r\n"
-            if interval is not None:
-                # 間を空ける間のコマは送らず、次はその時点の最新のコマを送る。
-                await asyncio.sleep(interval)
-                continue
-        # 遅い接続でも古いフレームは溜めず、送信後にその時点の最新画像を読む。
+async def next_frame(
+    preview: "LivePreview", after: str | None, wait: float
+) -> tuple[bytes, str] | None:
+    """after より新しいコマを待って返す。wait 秒のうちにできなければ None。"""
+    await run_in_threadpool(preview.request_frame)
+    deadline = time.monotonic() + wait
+    while True:
+        frame = await run_in_threadpool(preview.latest, after)
+        if frame is not None or time.monotonic() >= deadline:
+            return frame
         await asyncio.sleep(FRAME_INTERVAL / 2)
-    yield b"--frame--\r\n"
 
 
-async def live_stream(request: Request) -> Response:
+async def live_next(request: Request) -> Response:
+    """`?after=` で受け取ったコマの時刻を渡すと、それより新しいコマを返す。
+
+    200 は JPEG（X-Frame-Time に撮影時刻）、204 はまだ新しいコマがない、503 は監視の映像がない。
+    """
     session_id = getattr(request.state, "session_id", None)
     if not session_id or request.headers.get("Sec-Fetch-Site") == "cross-site":
         return Response("アクセスできません", status_code=403)
     if request.method != "GET":
         return Response(status_code=405, headers={"Allow": "GET"})
     gui: GuiApp = request.app.state.gui
-    await run_in_threadpool(gui.preview.request_frame)
-    return StreamingResponse(
-        live_frames(gui, session_id, send_interval(request.query_params.get("fps"))),
-        media_type="multipart/x-mixed-replace; boundary=frame",
-        headers={"X-Accel-Buffering": "no"},
-    )
+    preview = gui.preview
+    frame = await next_frame(preview, request.query_params.get("after") or None, NEXT_WAIT)
+    if frame is None:
+        if await run_in_threadpool(preview.frame_time) is None:
+            return Response("現在の映像を取得できません", status_code=503)
+        return Response(status_code=204)
+    jpeg, stamp = frame
+    headers = {"X-Frame-Time": stamp}
+    tray_state = await run_in_threadpool(preview.tray_state)
+    if tray_state in ("tracking", "searching"):
+        headers["X-Tray-State"] = tray_state
+    return Response(jpeg, media_type="image/jpeg", headers=headers)
