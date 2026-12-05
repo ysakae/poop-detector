@@ -69,6 +69,9 @@ let offscreen = false;
 
 function showSaver() {
     saverButton.setAttribute("aria-pressed", String(saving));
+    // H.264 は 1080p・15fps でも、節約した JPEG（1秒に2コマ）より通信が少ない。H.264 で受け取る間は
+    // コマ数を抑えても通信が減らないので、ボタンを出さない（JPEG に戻ったら出す）。
+    saverButton.hidden = useH264;
 }
 
 saverButton.addEventListener("click", () => {
@@ -348,6 +351,7 @@ function startH264() {
             } else {
                 // 一度も映らなければ、この画面では JPEG に戻す。
                 useH264 = false;
+                showSaver();
                 start();
             }
         },

@@ -210,6 +210,31 @@ def test_browser_plays_the_camera_h264_through_media_source(ffmpeg_gui):
         browser.close()
 
 
+# H.264 を再生できないブラウザーでも live.js の切り替えを確かめるための偽のプレーヤー。
+# start を呼ばれたら、すぐ再生が始まったと知らせる。
+FAKE_PLAYER = """window.liveH264 = {
+    supported: () => true,
+    start(video, handlers) { window.setTimeout(() => handlers.onPlaying(), 50); },
+    stop() {},
+};"""
+
+
+def test_saver_button_is_hidden_while_h264_plays(h264_gui):
+    playwright = pytest.importorskip("playwright.sync_api")
+    server, _ = h264_gui
+    with playwright.sync_playwright() as runtime:
+        browser, page, url = _open_home(runtime, server)
+        page.route(
+            "**/assets/live_h264.js*",
+            lambda route: route.fulfill(content_type="text/javascript", body=FAKE_PLAYER),
+        )
+        page.goto(url, wait_until="domcontentloaded")
+        playwright.expect(page.locator("#live-frame-status")).to_contain_text("H.264")
+        # H.264 は節約しても通信が減らない（JPEG の2コマより軽い）ので、ボタンを出さない。
+        playwright.expect(page.locator("#live-saver")).to_be_hidden()
+        browser.close()
+
+
 def test_browser_falls_back_to_jpeg_when_h264_is_unavailable(ffmpeg_gui):
     playwright = pytest.importorskip("playwright.sync_api")
     import numpy as np
@@ -239,6 +264,8 @@ def test_browser_falls_back_to_jpeg_when_h264_is_unavailable(ffmpeg_gui):
                 timeout=10000,
             )
             assert page.locator("#live-video").is_hidden()
+            # JPEG に戻ったら、コマ数を抑える「通信を節約」を選べる。
+            playwright.expect(page.locator("#live-saver")).to_be_visible()
             browser.close()
     finally:
         stopped.set()
