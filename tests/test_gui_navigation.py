@@ -373,3 +373,20 @@ def test_menu_script_is_served_to_signed_in_people(gui):
     for needle in ('".tab-more"', '"Escape"', '".sub-menu"', "scrollLeft"):
         assert needle in script, needle
     assert exchange(server, "GET", "/assets/menu.js", auth=False)[0] == 403
+
+
+# iOS で、下のタブ（position: fixed）が画面の下端から浮く不具合への対策。
+# レイアウトの表示領域が見えている範囲より短く残ったときだけ、そのずれの分だけタブを下げる。
+def test_menu_script_keeps_tab_bar_at_bottom_of_visual_viewport(gui):
+    server, _, _ = gui
+    cookie = login(server, role="member")
+    _, _, body = exchange(server, "GET", "/assets/menu.js", headers=cookie, auth=False)
+    script = body.decode()
+    for needle in (
+        '".tab-bar"',
+        "visualViewport",
+        "offsetTop",
+        "getBoundingClientRect",
+        "translateY",
+    ):
+        assert needle in script, needle
