@@ -188,6 +188,25 @@ def test_prepare_uses_a_separate_environment_and_cleans_up_on_failure(tmp_path, 
     assert list(upgrade.directory.iterdir()) == [python.parent.parent]
 
 
+def test_prepare_refreshes_the_package_index_cache(tmp_path, monkeypatch):
+    # 公開の直後でも、uv が古い索引のキャッシュから「その版はない」と断らないようにする。
+    import subprocess
+
+    from poop_detector.gui import updates
+
+    upgrade = updates.Upgrade(tmp_path / "staging", "/usr/bin/uv")
+    commands = []
+
+    def run(command, **_options):
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 0, stdout=b"9.9.9\n")
+
+    monkeypatch.setattr(updates.subprocess, "run", run)
+    upgrade.prepare("9.9.9")
+    install = commands[1]
+    assert install[install.index("--refresh-package") + 1] == "poop-detector"
+
+
 def test_cli_uses_prepared_version_and_reopens_after_exec_failure(tmp_path, monkeypatch):
     from poop_detector import main as cli
     from poop_detector.commands import records
