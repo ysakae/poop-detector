@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [1.12.1] - 2026-12-05
+
+### 修正
+
+- iOS 26 以降のスマートフォンで画面をスクロールしたとき、下のタブが画面の途中に浮くことがあったので、見えている範囲の下端に戻すようにした。キーボードを閉じた後やスクロールの途中に、ブラウザーの表示領域が見えている範囲より短いまま残る WebKit の不具合への対策（#403）
+
 ## [1.12.0] - 2026-12-05
 
 ### 追加
@@ -302,7 +308,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.12.0...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.12.1...HEAD
+[1.12.1]: https://github.com/ysakae/poop-detector/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/ysakae/poop-detector/compare/v1.11.1...v1.12.0
 [1.11.1]: https://github.com/ysakae/poop-detector/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/ysakae/poop-detector/compare/v1.10.1...v1.11.0
