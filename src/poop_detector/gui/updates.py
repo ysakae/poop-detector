@@ -133,6 +133,10 @@ class Upgrade:
                     PYPI_INDEX,
                     "--only-binary",
                     "poop-detector",
+                    # 公開の直後は uv の索引のキャッシュに新しい版がなく、
+                    # 「その版はない」と失敗するので、この包みだけ索引を取り直す。
+                    "--refresh-package",
+                    "poop-detector",
                     f"{package}=={target}",
                 ],
                 [str(python), "-I", "-m", "poop_detector.main", "--version"],
