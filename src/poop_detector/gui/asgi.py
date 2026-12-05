@@ -62,7 +62,7 @@ from .access import (
 )
 from .auth_api import webauthn
 from .exchange import HTML, Exchange
-from .live_stream import live_stream
+from .live_stream import live_next
 from .navigation import Viewer
 from .pages import save_failed_page
 from .rate_limit import RateLimiter, RateLimits
@@ -92,11 +92,10 @@ SECURITY_HEADERS = {
     # Admission の Origin の検査で断られてしまう。same-origin なら、ほかのサイトには URL を渡さない。
     "Referrer-Policy": "same-origin",
 }
-# 圧縮しない応答の形式。ライブ映像（multipart/x-mixed-replace）は少しずつ流すので、
-# 圧縮でまとめて遅らせない。画像と動画はもともと圧縮されている。
+# 圧縮しない応答の形式。画像（ライブ映像の JPEG を含む）と動画はもともと圧縮されている。
 # HTML の圧縮は、応答の長さから秘密を推し量る攻撃（BREACH）の前提になるが、セッションの
 # Cookie は SameSite=Strict で、ほかのサイトからログインした画面を開かせられないので許す。
-UNCOMPRESSED = (*DEFAULT_EXCLUDED_CONTENT_TYPES, "multipart/*")
+UNCOMPRESSED = DEFAULT_EXCLUDED_CONTENT_TYPES
 # 圧縮の強さ。最大の9はほとんど縮まないのに CPU を多く使うので、gzip の既定の6にする。
 COMPRESS_LEVEL = 6
 # HTTPS で届いた要求にだけ付ける。サブドメインには広げない（利用者の他のサイトに影響するため）。
@@ -390,7 +389,7 @@ def create_app(gui: "GuiApp", site: Site, limits: RateLimits) -> Starlette:
     app = Starlette(
         routes=[
             Route("/webauthn/{step:path}", webauthn, methods=["POST"]),
-            Route("/live/stream", live_stream, methods=["GET"]),
+            Route("/live/next", live_next, methods=["GET"]),
             Route("/{path:path}", dispatch, methods=["GET", "POST"]),
         ],
         middleware=[

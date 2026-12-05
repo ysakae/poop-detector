@@ -1,12 +1,10 @@
-"""ライブ映像の通信を抑える工夫（コマ数の上限、見えない間は止める、映像の古さ）を検証する。"""
+"""ライブ映像の通信を抑える工夫（新しいコマを待つ、コマ数の上限、見えない間は止める、映像の古さ）を検証する。"""
 
 import asyncio
 import re
 import time
 from pathlib import Path
-from types import SimpleNamespace
 
-import pytest
 from support import exchange, login
 
 from poop_detector.gui import live_stream
@@ -14,56 +12,35 @@ from poop_detector.gui import live_stream
 STATIC = Path(__file__).resolve().parents[1] / "src" / "poop_detector" / "gui" / "static"
 
 
-@pytest.mark.parametrize(
-    ("value", "interval"),
-    [
-        ("2", 0.5),
-        ("5", 0.2),
-        ("30", 1 / 30),
-        (None, None),
-        ("", None),
-        ("abc", None),
-        ("0", None),
-        ("31", None),
-        ("-3", None),
-        ("2.5", None),
-    ],
-)
-def test_frame_rate_from_the_query(value, interval):
-    found = live_stream.send_interval(value)
-    assert found == (pytest.approx(interval) if interval else None)
+class FramePreview:
+    """数えた回数だけ新しいコマを返す偽のライブ映像。frames を超えると None を返す。"""
 
-
-class EndlessPreview:
-    """呼ぶたびに新しいコマを返す偽のライブ映像。"""
-
-    def __init__(self):
-        self.count = 0
+    def __init__(self, frames=0):
+        self.frames = frames
+        self.calls = 0
+        self.requests = 0
 
     def request_frame(self):
-        pass
+        self.requests += 1
 
     def latest(self, last_stamp):
-        self.count += 1
-        return b"jpeg", str(self.count)
+        self.calls += 1
+        if self.calls > self.frames:
+            return None
+        return b"jpeg", str(self.calls)
 
 
-async def frames_within(seconds, interval, monkeypatch):
-    monkeypatch.setattr(live_stream, "session_active", lambda gui, session_id: True)
-    gui = SimpleNamespace(preview=EndlessPreview())
-    sent = 0
-    deadline = time.monotonic() + seconds
-    async for chunk in live_stream.live_frames(gui, "session", interval):
-        if time.monotonic() >= deadline:
-            break
-        sent += chunk.startswith(b"--frame\r\n")
-    return sent
-
-
-def test_stream_keeps_to_the_requested_frame_rate(monkeypatch):
-    # 4コマ/秒を指定すると、1秒で5コマを超えて送らない（指定がなければ、新しいコマをすぐ送る）。
-    assert asyncio.run(frames_within(1.0, 0.25, monkeypatch)) <= 5
-    assert asyncio.run(frames_within(1.0, None, monkeypatch)) > 10
+def test_next_frame_waits_only_as_long_as_asked():
+    # 新しいコマがなければ、指定した秒数だけ待って None を返す（その間も監視に書き出しを頼む）。
+    preview = FramePreview()
+    started = time.monotonic()
+    assert asyncio.run(live_stream.next_frame(preview, "1", 0.2)) is None
+    assert 0.2 <= time.monotonic() - started < 1
+    assert preview.requests == 1
+    # すぐ返せるコマがあれば待たない。
+    started = time.monotonic()
+    assert asyncio.run(live_stream.next_frame(FramePreview(1), None, 5)) == (b"jpeg", "1")
+    assert time.monotonic() - started < 0.5
 
 
 def test_live_panel_offers_a_data_saver(gui):
@@ -85,11 +62,12 @@ def test_script_pauses_off_screen_and_lowers_the_frame_rate():
     script = (STATIC / "live.js").read_text("utf-8")
     # 画面から外れたら受け取りを止める。
     assert "IntersectionObserver" in script
-    # データセーバーや遅い回線では、コマ数を落とす。
-    for needle in ("saveData", "effectiveType", "/live/stream?fps="):
+    # データセーバーや遅い回線では、コマ数を落とす。1枚ずつ取りに行き、遅れをためない。
+    for needle in ("saveData", "effectiveType", "SAVER_FPS"):
         assert needle in script
     # 「通信を節約」の選択は端末ごとに覚える（読めない環境でも動く）。
     assert "localStorage" in script
     assert "try {" in script
+    assert "/live/next?after=" in script
     # 映像が古いときは、何秒前の映像かを出す。
     assert "秒前の映像" in script

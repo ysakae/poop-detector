@@ -15,11 +15,20 @@ const jst = new Intl.DateTimeFormat("ja-JP", {
     timeZone: "Asia/Tokyo",
 });
 const waiting = "監視からの映像を待っています。";
-let retryAt = 0;
-let startedAt = 0;
-const FIRST_FRAME_TIMEOUT_MS = 4000;
-const STATUS_TIMEOUT_MS = 4000;
-let useSnapshots = false;
+
+// 映像は1枚ずつ取りに行く（/live/next。gui/live_stream.py）。1枚を受け取って表示してから
+// 次を頼むので、外の細い回線ではコマ数が減るだけで、遅れはたまらない。
+// 1本の接続に流し続ける配信（MJPEG）では、送りきれないコマが途中にたまって遅れが伸び続け、
+// 配信が途切れるたびに映像が消えていた（ブラックアウト）。
+const MAX_FPS = 12; // 家の中でも、要求の回数の上限（1分に1200回）に余裕を残す
+const FRAME_TIMEOUT_MS = 10000; // 1枚の取得を打ち切る（サーバーが2秒待つ分と、細い回線での転送）
+const RETRY_MS = 2000; // 映像がない・取得に失敗したときに、取りに行き直すまでの間
+let lastStamp = ""; // 受け取ったコマの撮影時刻（サーバーの時計）
+let receivedAt = 0; // 最後にコマを受け取った時刻（この端末の時計。古さの表示に使う）
+let shownUrl = null;
+let pumping = false;
+const inflight = new Set(); // 取得中の要求（止めるときに使う AbortController）
+let lastStart = 0; // 最後に要求を送った時刻（1秒あたりのコマ数を抑える）
 
 // 通信を抑える工夫。外の回線で見るときは、映像を1秒に SAVER_FPS コマまでにする。
 // 端末が回線の種類やデータセーバーを教えてくれるとき（Android の Chrome など）は自動で抑え、
@@ -50,12 +59,6 @@ let saving = storedSaver() ?? automaticSaver();
 // 映像が画面から外れている間（下へスクロールしたとき）は、受け取りを止める。
 let offscreen = false;
 
-// 配信は、カメラが数秒止まるとサーバーが閉じる。同じ URL を開き直すと、ブラウザーは
-// 閉じた配信の画像を使い回して要求を送らず、監視も書き出しを始めないため、毎回 URL を変える。
-function streamUrl(now) {
-    return (saving ? "/live/stream?fps=" + SAVER_FPS + "&t=" : "/live/stream?t=") + now;
-}
-
 function showSaver() {
     saverButton.setAttribute("aria-pressed", String(saving));
 }
@@ -68,10 +71,6 @@ saverButton.addEventListener("click", () => {
         // 覚えられなくても、この画面では選んだとおりにする。
     }
     showSaver();
-    useSnapshots = false;
-    stopStream();
-    retryAt = 0;
-    startStream();
 });
 showSaver();
 
@@ -171,25 +170,144 @@ document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && view.classList.contains("live-maximized")) setFallback(false);
 });
 
-function stopStream() {
-    image.removeAttribute("src");
-    image.hidden = true;
-    // 最大化の間は、映像が途切れても元に戻せるようにボタンを残す。
-    controls.hidden = !isMaximized();
+function active() {
+    return !document.hidden && !offscreen;
 }
 
-function startStream() {
-    const now = Date.now();
-    if (document.hidden || offscreen || now < retryAt) return;
-    if (image.hasAttribute("src")) {
-        if (!useSnapshots || (!image.complete && now - startedAt < FIRST_FRAME_TIMEOUT_MS)) return;
+function sleep(ms) {
+    return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+// 受け取ったコマを出す。一度出した映像は、途切れても消さずに古さを示す（showAge）。
+async function showFrame(blob, headers) {
+    const url = URL.createObjectURL(blob);
+    // 画面の外で読み終えてから差し替える。表示中の画像の src を直に変えると、読み込む間だけ
+    // 映像が空になることがある。
+    const decoded = new Image();
+    decoded.src = url;
+    try {
+        await decoded.decode();
+    } catch {
+        // 壊れた画像でも、直前に出していた映像は残す。
+        URL.revokeObjectURL(url);
+        return false;
     }
-    startedAt = now;
-    image.src = useSnapshots ? "/live/frame?t=" + now : streamUrl(now);
+    if (!active()) {
+        URL.revokeObjectURL(url);
+        return true;
+    }
+    image.src = url;
+    if (shownUrl) URL.revokeObjectURL(shownUrl);
+    shownUrl = url;
+    lastStamp = headers.get("X-Frame-Time") || "";
+    receivedAt = Date.now();
+    image.hidden = false;
+    controls.hidden = false;
+    const trayState = headers.get("X-Tray-State");
+    const status = lastStamp ? "映像更新 " + jst.format(new Date(lastStamp)) : "映像更新";
+    if (trayState === "searching") {
+        frameStatus.textContent = status + " ／ トレーの位置を確認中・判定保留";
+    } else if (trayState === "tracking") {
+        frameStatus.textContent = status + " ／ トレーを追従中";
+    } else {
+        frameStatus.textContent = status;
+    }
+    showAge();
+    return true;
 }
 
-function showAge(stamp) {
-    const age = (Date.now() - new Date(stamp).getTime()) / 1000;
+function showWaiting(text) {
+    if (!shownUrl) {
+        // まだ一度も映像を出していないときだけ、枠を隠して待っていることを示す。
+        image.hidden = true;
+        controls.hidden = !isMaximized();
+        frameStatus.textContent = text;
+        return;
+    }
+    frameStatus.textContent = text + "（最後に受け取った映像を表示しています）";
+    showAge();
+}
+
+// after より新しい1枚を、delay ミリ秒待ってから頼む。本文を読み終えるまでを1つの要求とし、
+// 細い回線でも FRAME_TIMEOUT_MS で打ち切る。
+function request(after, delay) {
+    const controller = new AbortController();
+    inflight.add(controller);
+    const timer = window.setTimeout(() => controller.abort(), FRAME_TIMEOUT_MS + delay);
+    const response = (async () => {
+        if (delay > 0) await sleep(delay);
+        if (controller.signal.aborted) throw new DOMException("止めました", "AbortError");
+        return fetch("/live/next?after=" + encodeURIComponent(after), {
+            cache: "no-store",
+            signal: controller.signal,
+        });
+    })();
+    return {
+        response,
+        done() {
+            window.clearTimeout(timer);
+            inflight.delete(controller);
+        },
+    };
+}
+
+// 次の要求を、1秒あたりのコマ数の上限を守る時刻に送る。
+function schedule(after, minDelay = 0) {
+    const interval = 1000 / (saving ? SAVER_FPS : MAX_FPS);
+    const delay = Math.max(minDelay, lastStart + interval - Date.now(), 0);
+    lastStart = Date.now() + delay;
+    return request(after, delay);
+}
+
+// 画面に出ている間だけ、1枚ずつ取りに行き続ける。1枚の本文を受け取っている間に次の1枚を
+// 頼んでおき、往復の待ち時間を重ねる（同時に取りに行くのは2枚まで。遅れも2枚分までにとどまる）。
+async function pump() {
+    if (pumping) return;
+    pumping = true;
+    let next = schedule(lastStamp);
+    try {
+        while (active()) {
+            const current = next;
+            next = null;
+            let retry = 0;
+            try {
+                const response = await current.response;
+                if (response.status === 200) {
+                    next = schedule(response.headers.get("X-Frame-Time") || lastStamp);
+                    const blob = await response.blob();
+                    if (!active()) break;
+                    if (!(await showFrame(blob, response.headers))) retry = RETRY_MS;
+                } else if (response.status !== 204) {
+                    // 204 は新しいコマがまだないだけなので、すぐ待ち直す。
+                    showWaiting(waiting);
+                    retry = RETRY_MS;
+                }
+            } catch {
+                // 画面を隠したときに止めた要求は、失敗として示さない。
+                if (active()) {
+                    showWaiting("現在の映像を取得できません。監視の起動とカメラ接続を確認してください。");
+                }
+                retry = RETRY_MS;
+            } finally {
+                current.done();
+            }
+            next ??= schedule(lastStamp, retry);
+        }
+    } finally {
+        stopFetching();
+        pumping = false;
+        // 止めている間に画面へ戻っていたら、取りに行き直す。
+        if (active()) pump();
+    }
+}
+
+function stopFetching() {
+    for (const controller of inflight) controller.abort();
+}
+
+function showAge() {
+    if (!receivedAt) return;
+    const age = (Date.now() - receivedAt) / 1000;
     const stale = age >= STALE_SECONDS;
     ageBadge.textContent = stale ? Math.round(age) + "秒前の映像" : "ライブ";
     ageBadge.toggleAttribute("data-stale", stale);
@@ -198,81 +316,27 @@ function showAge(stamp) {
 if ("IntersectionObserver" in window) {
     new IntersectionObserver(([entry]) => {
         offscreen = !entry.isIntersecting && !isMaximized();
+        // 映像の枠は隠さずに受け取りだけを止める（枠が縮むと、スクロールの位置がずれる）。
         if (offscreen) {
-            // 映像の枠は隠さずに受け取りだけを止める（枠が縮むと、スクロールの位置がずれる）。
-            image.removeAttribute("src");
+            stopFetching();
         } else {
-            startStream();
+            pump();
         }
     }).observe(view);
 }
 
-image.addEventListener("error", () => {
-    if (!image.hasAttribute("src")) return;
-    stopStream();
-    retryAt = Date.now() + 2000;
-    frameStatus.textContent = waiting;
-});
 document.addEventListener("visibilitychange", () => {
+    // 隠れている間は取りに行かない。戻ったときは、最後の映像を出したまま取りに行き直す。
     if (document.hidden) {
-        stopStream();
+        stopFetching();
     } else {
-        startStream();
+        pump();
         // タブやアプリを切り替えて戻ったときは、手放された Wake Lock を取り直す。
         if (isMaximized()) keepAwake(true);
     }
 });
-window.addEventListener("pagehide", stopStream);
-window.addEventListener("pageshow", startStream);
-
-async function updateStreamStatus() {
-    const controller = new AbortController();
-    let timeout;
-    try {
-        if (document.hidden || offscreen) return;
-        // 復帰時などに通信が止まっても、次の状態確認を続けられるようにする。
-        timeout = window.setTimeout(() => controller.abort(), STATUS_TIMEOUT_MS);
-        const response = await fetch("/live/status", {
-            cache: "no-store",
-            signal: controller.signal,
-        });
-        if (!response.ok) throw new Error();
-        const { frame_time: stamp, tray_state: trayState } = await response.json();
-        if (document.hidden || offscreen) return;
-        if (!stamp) {
-            if (!image.hidden || Date.now() - startedAt >= FIRST_FRAME_TIMEOUT_MS) stopStream();
-        } else if (!useSnapshots && image.hasAttribute("src") && !image.naturalWidth
-            && Date.now() - startedAt >= FIRST_FRAME_TIMEOUT_MS) {
-            // 監視に画像があっても、ブラウザーに配信の先頭コマが届かないことがある。
-            // MJPEG を開き直さず、表示中だけ単発の JPEG を1秒に1枚取得する。
-            stopStream();
-            useSnapshots = true;
-        }
-        startStream();
-        if (!stamp || !image.hasAttribute("src") || !image.naturalWidth) {
-            frameStatus.textContent = waiting;
-            return;
-        }
-        image.hidden = false;
-        controls.hidden = false;
-        showAge(stamp);
-        const status = "映像更新 " + jst.format(new Date(stamp));
-        if (trayState === "searching") {
-            frameStatus.textContent = status + " ／ トレーの位置を確認中・判定保留";
-        } else if (trayState === "tracking") {
-            frameStatus.textContent = status + " ／ トレーを追従中";
-        } else {
-            frameStatus.textContent = status;
-        }
-    } catch {
-        if (controller.signal.aborted) return;
-        stopStream();
-        frameStatus.textContent = "現在の映像を取得できません。監視の起動とカメラ接続を確認してください。";
-    } finally {
-        window.clearTimeout(timeout);
-        window.setTimeout(updateStreamStatus, 1000);
-    }
-}
+window.addEventListener("pagehide", stopFetching);
+window.addEventListener("pageshow", pump);
 
 async function updateJudgment() {
     try {
@@ -302,6 +366,7 @@ async function updateJudgment() {
     }
 }
 
-startStream();
-updateStreamStatus();
+pump();
+// 映像が途切れたときに古さの表示を進める。
+window.setInterval(showAge, 1000);
 updateJudgment();
