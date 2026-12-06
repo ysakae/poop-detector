@@ -21,16 +21,54 @@ if (more) {
     });
 }
 
-// スマートフォンの幅の下のタブを、見えている範囲の下端にそろえる。
-// iOS 26 以降の WebKit では、キーボードを閉じた後やスクロールの途中に、position: fixed の
-// 基準になるレイアウトの表示領域が見えている範囲（visualViewport）より短いまま残り、
-// 下のタブが画面の途中に浮くことがある。タブの下端が見えている範囲の下端より上にあるときだけ、
-// その差の分だけタブを下げる。ずらす前の位置で比べるので、ツールバーの出し入れで
-// ブラウザーが正しく動かしている間は差が出ない。キーボードが開いている間や
-// ピンチで拡大している間は見えている範囲が短くなり差が 0 以下なので、何もしない。
+// スマートフォンの幅の下のタブを、画面の下端にそろえる。iOS の WebKit の2つの不具合に備える。
+// 1. iOS 26 以降では、キーボードを閉じた後やスクロールの途中に、position: fixed の基準になる
+//    レイアウトの表示領域が見えている範囲（visualViewport）より短いまま残ることがある。
+//    タブの下端が見えている範囲の下端より上にあるときだけ、その差の分だけ下げる。ずらす前の
+//    位置で比べるので、ツールバーの出し入れでブラウザーが正しく動かしている間は差が出ない。
+// 2. ホーム画面に追加したアプリでは、キーボードを一度出すと innerHeight・visualViewport・100dvh が
+//    そろって縮んだまま、アプリを終了するまで戻らないことがある。見えている範囲も一緒に縮むので
+//    1 では差が出ない。そこで縮む前の innerHeight を画面をまたいで覚え（sessionStorage）、
+//    いまの高さが覚えた高さより縮んでいたら、その分だけ下げる。実際に見た高さより下へは動かさない。
+// どちらも、文字を入力している間（キーボードが出ている間）とピンチで拡大している間は動かさない。
 const bar = document.querySelector(".tab-bar");
 const view = window.visualViewport;
 if (bar && view) {
+    const standalone = window.matchMedia("(display-mode: standalone)").matches
+        || navigator.standalone === true;
+    const TEXT_FIELDS = "textarea, select, input:not([type=button], [type=submit], [type=reset], "
+        + "[type=checkbox], [type=radio], [type=range], [type=color], [type=file], [type=hidden])";
+    const typing = () => {
+        const field = document.activeElement;
+        return field instanceof HTMLElement && (field.isContentEditable || field.matches(TEXT_FIELDS));
+    };
+    // 幅ごとに覚える（縦と横、iPad の画面分割で高さが違う）。
+    const heightKey = () => `tab-bar-height:${window.innerWidth}`;
+    const remembered = () => {
+        try {
+            return Number(sessionStorage.getItem(heightKey())) || 0;
+        } catch {
+            return 0; // 保存先を使えない端末では、2 の補正をしない
+        }
+    };
+    const remember = (height) => {
+        try {
+            sessionStorage.setItem(heightKey(), String(height));
+        } catch {
+            // 保存できなくても 1 の補正は続ける
+        }
+    };
+    // 2：ホーム画面のアプリで、表示領域が縮んだまま残っている分。
+    const shrunk = () => {
+        if (!standalone || typing() || view.scale > 1.01) return 0;
+        const height = window.innerHeight;
+        const full = remembered();
+        if (height >= full) {
+            remember(height);
+            return 0;
+        }
+        return full - height > 4 ? full - height : 0;
+    };
     let pending = false;
     let shift = 0;
     const align = () => {
@@ -38,7 +76,7 @@ if (bar && view) {
         // 広い画面ではタブを出さない（display: none のときは高さが 0）。
         if (!bar.offsetHeight) return;
         const bottom = bar.getBoundingClientRect().bottom - shift;
-        const gap = view.offsetTop + view.height - bottom;
+        const gap = Math.max(view.offsetTop + view.height - bottom, shrunk());
         shift = gap > 1 ? Math.round(gap) : 0;
         bar.style.transform = shift ? `translateY(${shift}px)` : "";
     };
@@ -51,6 +89,7 @@ if (bar && view) {
     view.addEventListener("scroll", schedule);
     window.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", schedule);
+    document.addEventListener("focusin", schedule);
     document.addEventListener("focusout", schedule);
     window.addEventListener("pageshow", schedule);
     schedule();

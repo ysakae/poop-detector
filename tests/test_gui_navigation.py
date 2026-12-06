@@ -390,3 +390,20 @@ def test_menu_script_keeps_tab_bar_at_bottom_of_visual_viewport(gui):
         "translateY",
     ):
         assert needle in script, needle
+
+
+# ホーム画面に追加したアプリ（iOS）で、表示領域の高さが縮んだまま残り、
+# アプリを終了するまで下のタブが浮く不具合への対策。縮む前の高さを画面をまたいで覚え、
+# 縮んだ分だけタブを下げる。文字を入力している間（キーボードが出ている間）は動かさない。
+def test_menu_script_keeps_tab_bar_down_when_standalone_viewport_shrinks(gui):
+    server, _, _ = gui
+    cookie = login(server, role="member")
+    _, _, body = exchange(server, "GET", "/assets/menu.js", headers=cookie, auth=False)
+    script = body.decode()
+    for needle in (
+        "(display-mode: standalone)",
+        "sessionStorage",
+        "innerHeight",
+        "activeElement",
+    ):
+        assert needle in script, needle
