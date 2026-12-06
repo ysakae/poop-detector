@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [1.14.1] - 2026-12-06
+
+### 修正
+
+- iOS のホーム画面に追加したアプリで、キーボードを一度出したあとに表示領域が縮んだまま残り、外出中の切り替えなどのあとで下のタブが画面の途中に浮いて、アプリを終了するまで戻らないことがあったので、縮む前の高さを覚えて画面の下端に戻すようにした。見えている範囲も一緒に縮むので、1.12.1 の補正では直らなかった（#412）
+
 ## [1.14.0] - 2026-12-06
 
 ### 変更
@@ -329,7 +335,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.14.0...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.14.1...HEAD
+[1.14.1]: https://github.com/ysakae/poop-detector/compare/v1.14.0...v1.14.1
 [1.14.0]: https://github.com/ysakae/poop-detector/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/ysakae/poop-detector/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/ysakae/poop-detector/compare/v1.12.0...v1.12.1
