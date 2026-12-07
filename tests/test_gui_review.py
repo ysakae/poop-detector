@@ -1,6 +1,7 @@
 """確認待ちの画面と、保存すると次の項目へ進む流れを検証する。"""
 
 import re
+from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
 import numpy as np
@@ -444,3 +445,102 @@ def test_dismiss_rejects_an_unknown_scene(gui):
     cookie = login(server, role="member")
     status, _, _ = exchange(server, "GET", "/review/dismiss?scene=zzz", headers=cookie, auth=False)
     assert status == 404
+
+
+def saved_video(server, event_id, start, end, **values):
+    """検知の時刻から start 秒〜end 秒に撮った、ファイルのある保存済みの動画。"""
+    clips = server.app.clips
+    at = datetime.fromisoformat(server.app.store.get(event_id)["timestamp"])
+    clip_id = ready_clip(server, **values)
+    (clips.root / "clips" / f"{clip_id}.mp4").write_bytes(b"video")
+    clips.update(
+        clip_id,
+        start_at=(at + timedelta(seconds=start)).isoformat(),
+        end_at=(at + timedelta(seconds=end)).isoformat(),
+        duration=end - start,
+    )
+    return clip_id
+
+
+def failed_video(server, event_id):
+    clips = server.app.clips
+    clip_id = clips.request("detected", event_id)
+    clips.update(clip_id, status="failed", error="録画メモリー上限に達しました")
+    return clip_id
+
+
+def event_review(server, event_id):
+    return page(server, f"/records/events?id={event_id}&from=review", login(server, role="member"))
+
+
+def test_detection_without_its_video_plays_the_one_just_before(gui):
+    """検知の動画の保存に失敗しても、直前の滞在の動画をその場で再生して確かめられる。"""
+    server, _, event_id = gui
+    failed_video(server, event_id)
+    saved_video(server, event_id, -600, -400, source="dog_enter")
+    before = saved_video(server, event_id, -230, -14, source="early_alert")
+    saved_video(server, event_id, 19, 80, source="dog_enter")
+    html = event_review(server, event_id)
+    assert re.findall(r'<video [^>]*src="/clip-video\?id=([0-9a-f]{32})', html) == [before]
+    assert "録画メモリー上限に達しました" in html
+    assert "検知の直前の動画" in html
+    # 再生の操作（10秒戻る・通信を節約など）も動画の確認と同じものを使う。
+    assert 'id="clip-detail"' in html
+    assert "data-video-saver" in html
+    assert "/assets/clips.js" in html
+    assert f'src="/image?id={event_id}"' in html
+
+
+def test_detection_inside_another_video_starts_near_the_detection(gui):
+    server, _, event_id = gui
+    failed_video(server, event_id)
+    around = saved_video(server, event_id, -60, 30, source="dog_enter")
+    html = event_review(server, event_id)
+    assert f'src="/clip-video?id={around}#t=50"' in html
+    assert 'data-video-seek="60.0"' in html
+    assert "検知の時刻を含む動画" in html
+
+
+def test_detection_without_any_video_says_why(gui):
+    server, _, event_id = gui
+    failed_video(server, event_id)
+    html = event_review(server, event_id)
+    assert "<video" not in html
+    assert "録画メモリー上限に達しました" in html
+    assert "画像で確認してください" in html
+
+
+def test_detection_review_ignores_a_video_whose_file_is_gone(gui):
+    server, _, event_id = gui
+    clip_id = saved_video(server, event_id, -60, 30, source="dog_enter")
+    (server.app.clips.root / "clips" / f"{clip_id}.mp4").unlink()
+    assert "<video" not in event_review(server, event_id)
+
+
+def test_still_and_video_reviews_offer_the_same_answers(gui):
+    """動画のある件とない件で、確認結果の文言と並びが同じになる。"""
+    server, _, event_id = gui
+    clip_id = ready_clip(server, source="manual")
+    video = page(server, f"/clips?id={clip_id}&from=review", login(server, role="member"))
+
+    def answers(html):
+        return re.findall(r'type="radio" name="label"[^>]*>([^<]+)</label>', html)
+
+    still = event_review(server, event_id)
+    assert answers(still) == answers(video)
+    assert re.findall(r'type="radio" name="label" value="(\w+)"', still) == [
+        "feces",
+        "urine",
+        "both",
+        "false",
+        "unknown",
+    ]
+    # 静止画の「判断できない」は台帳に残らず、確認待ちに残る。
+    assert "「判断できない」は確認待ちに残ります" in still
+
+
+def test_review_list_says_which_detection_has_no_video(gui):
+    server, _, _ = gui
+    html = page(server, "/review", login(server, role="member"))
+    assert "動画なし" in html
+    assert "未ラベル" not in html

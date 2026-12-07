@@ -1,6 +1,6 @@
 {#- 動画の一覧と、選んだ動画の再生・ラベル入力欄。 -#}
 {% extends "base.html" %}
-{% from "_macros.html" import capacity_panel, chip, clip_assessment, csrf_field, icon, location_field, show_field, when %}
+{% from "_macros.html" import capacity_panel, chip, clip_assessment, csrf_field, icon, location_field, show_field, video_player, when %}
 {% from "_macros.html" import pager as page_links %}
 {% from "_clip_fields.html" import clip_details, clip_metadata, record_options %}
 {% block content %}
@@ -38,9 +38,7 @@
 {% if notice_unavailable %}<p>動画ファイルを確認できません。<a href="/records/new">トイレを記録</a></p>{% endif %}
 {% if clip.ready %}
 {% if focused %}<div class="review-item"><div class="review-media">{% endif %}
-<video controls preload="metadata" class="clip-video" playsinline poster="/clip-thumbnail?id={{ clip.id }}" src="/clip-video?id={{ clip.id }}{{ seek }}" data-light-src="/clip-video?id={{ clip.id }}&amp;light=1{{ seek }}">動画を再生できません。</video>
-{#- 確認のための再生の操作。ブラウザーの標準の操作バーより大きく押せるボタンにする（static/clips.js）。 -#}
-<div class="video-controls"><button class="secondary" type="button" data-video-jump="-10">10秒戻る</button><button class="secondary" type="button" data-video-jump="10">10秒進む</button>{% if form.offsets.start.candidate is none and 0 < clip.trigger_offset <= clip.duration %}<button class="secondary" type="button" data-video-seek="{{ clip.trigger_offset }}">操作・検知の位置へ</button>{% endif %}<button class="secondary" type="button" data-video-rate="2" aria-pressed="false">2倍速</button><button class="secondary" type="button" data-video-saver aria-pressed="false">通信を節約</button></div>
+{{ video_player(clip.id, seek, clip.trigger_offset if form.offsets.start.candidate is none and 0 < clip.trigger_offset <= clip.duration else none) }}
 {% if not focused %}{{ clip_metadata(clip) }}{% endif %}
 {% if clip.interrupted %}<div class="message message-warn">切断・停止・フレーム欠落がある部分動画です。欠落区間では同じフレームを表示することがあります。</div>{% endif %}
 <fieldset class="clip-timing">

@@ -14,7 +14,7 @@ from ..records.feeding_plans import plans_for_day
 from ..records.record_stats import summarize_records
 from ..timezones import local_now, local_today, parse_local, timezone_label, to_local
 from ..video.clip_storage import DEFAULT_DISK_MIB
-from ..video.clips import ClipStore
+from ..video.clips import CLIP_LABELS, ClipStore
 from .advice_page import today_grams
 from .clip_pages import capacity_info, clips_url
 from .list_time import ListTime, by_day, list_time
@@ -145,6 +145,13 @@ def event_quick_buttons(row: EventRow, allowed: Sequence[str]) -> list[dict[str,
     ]
 
 
+# 確認待ちの検知の確認結果。動画の確認（CLIP_LABELS）と同じ文言・並びにし、値は /save のもの。
+EVENT_REVIEW_VALUES = {"none": "false", "uncertain": "unknown"}
+EVENT_REVIEW_CHOICES: tuple[tuple[str, str], ...] = tuple(
+    (EVENT_REVIEW_VALUES.get(value, value), text) for value, text in CLIP_LABELS.items()
+)
+
+
 def event_detail(row: EventRow) -> dict[str, Any]:
     """選んだ記録の詳細と、ラベル入力欄の初期値。"""
     choices: list[tuple[str, str]] = [
@@ -163,6 +170,10 @@ def event_detail(row: EventRow) -> dict[str, Any]:
         "editable": editable,
         "quick": event_quick_buttons(row, [value for value, _ in choices]) if editable else [],
         "choices": choices,
+        # ラベル済みの検知や確定記録を開いたときは、いまの種類を選べるよう記録の詳細と同じにする。
+        "review_choices": EVENT_REVIEW_CHOICES
+        if row["kind"] == "SUSPECTED" and row["feedback"] is None
+        else choices,
         "selected_label": selected_label(row),
         "location": row["location"],
         "times": [
@@ -183,12 +194,14 @@ def render_event_detail(
     saved: bool = False,
     title: str | None = None,
     review: Mapping[str, Any] | None = None,
+    video: Mapping[str, Any] | None = None,
 ) -> str:
     """記録の詳細。1件の検知・確定記録の画像とラベル入力欄。
 
     検知を探す一覧は動画の一覧（差分検知）にまとめた。ここは、確定記録を直すときと、
     動画のない検知（整理済み・変換の失敗）を静止画で確かめるときに開く。clip_id は検知の動画。
-    review は確認待ちから開いたときの帯（review_queue.review_bar）。
+    review は確認待ちから開いたときの帯（review_queue.review_bar）、video はそのとき画像に添える
+    動画（event_video.event_video）。
     """
     return render_template(
         "events.html",
@@ -200,6 +213,7 @@ def render_event_detail(
         locations=list(store.editable_locations(row).items()),
         timezone=timezone_label(),
         review=review,
+        video=video,
     )
 
 

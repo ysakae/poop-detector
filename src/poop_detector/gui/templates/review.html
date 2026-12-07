@@ -28,7 +28,7 @@
 <h3 class="day-heading">{{ group.day }}</h3>
 <ul class="review-list">
 {%- for entry in group.rows -%}
-<li><a href="{{ entry.url }}"><span class="clip-thumb">{% if entry.thumbnail %}<img src="{{ entry.thumbnail }}" alt="" loading="lazy" decoding="async">{% else %}{{ icon(entry.icon) }}{% endif %}</span><span class="clip-text">{{ when(entry.when, clock=true) }}<small>{{ entry.what }}</small>{% if entry.kind == "clip" %}{{ clip_assessment(entry.assessment) }}{% else %}{{ chip("未ラベル", "warn") }}{% endif %}</span><span class="review-go">{{ icon("next") }}</span></a></li>
+<li><a href="{{ entry.url }}"><span class="clip-thumb">{% if entry.thumbnail %}<img src="{{ entry.thumbnail }}" alt="" loading="lazy" decoding="async">{% else %}{{ icon(entry.icon) }}{% endif %}</span><span class="clip-text">{{ when(entry.when, clock=true) }}<small>{{ entry.what }}</small>{% if entry.kind == "clip" %}{{ clip_assessment(entry.assessment) }}{% else %}{{ chip("動画なし", "warn") }}{% endif %}</span><span class="review-go">{{ icon("next") }}</span></a></li>
 {%- endfor -%}
 </ul>
 {%- endfor %}

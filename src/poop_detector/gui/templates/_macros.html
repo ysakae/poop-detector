@@ -82,3 +82,11 @@
 {% macro pager(page, unit, newer, older) -%}
 <div class="pager"><span>{{ page.first }}〜{{ page.last }}{{ unit }}目（{{ page.total }}{{ unit }}中）</span>{% if page.prev %}<a class="button secondary" href="{{ page.prev }}" rel="prev">← {{ newer }}</a>{% endif %}{% if page.next %}<a class="button secondary" href="{{ page.next }}" rel="next">{{ older }} →</a>{% endif %}</div>
 {%- endmacro %}
+
+{#- 動画の再生欄。position は「操作・検知の位置へ」で移る秒数（なければボタンを出さない）。
+    操作のボタンは、ブラウザーの標準の操作バーより大きく押せるようにする。static/clips.js が
+    #clip-detail の中のボタンを動かす。 -#}
+{% macro video_player(clip_id, seek="", position=none) -%}
+<video controls preload="metadata" class="clip-video" playsinline poster="/clip-thumbnail?id={{ clip_id }}" src="/clip-video?id={{ clip_id }}{{ seek }}" data-light-src="/clip-video?id={{ clip_id }}&amp;light=1{{ seek }}">動画を再生できません。</video>
+<div class="video-controls"><button class="secondary" type="button" data-video-jump="-10">10秒戻る</button><button class="secondary" type="button" data-video-jump="10">10秒進む</button>{% if position is not none %}<button class="secondary" type="button" data-video-seek="{{ position }}">操作・検知の位置へ</button>{% endif %}<button class="secondary" type="button" data-video-rate="2" aria-pressed="false">2倍速</button><button class="secondary" type="button" data-video-saver aria-pressed="false">通信を節約</button></div>
+{%- endmacro %}
