@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.14.3] - 2026-12-08
+
 ### 修正
 
 - 動画の自動判定で、映像に残った便の通知を照合する処理が、判定の記録がたまるほど遅くなり、データベースを5秒以上ロックし続けることがある問題を修正。ほかの書き込みが `database is locked` で失敗し、睡眠の記録が欠けたり、監視が終了したりしていた（#417）
@@ -347,7 +349,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.14.2...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.14.3...HEAD
+[1.14.3]: https://github.com/ysakae/poop-detector/compare/v1.14.2...v1.14.3
 [1.14.2]: https://github.com/ysakae/poop-detector/compare/v1.14.1...v1.14.2
 [1.14.1]: https://github.com/ysakae/poop-detector/compare/v1.14.0...v1.14.1
 [1.14.0]: https://github.com/ysakae/poop-detector/compare/v1.13.0...v1.14.0
