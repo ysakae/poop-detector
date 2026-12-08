@@ -1,14 +1,37 @@
 """押したことがすぐ分かる表示（送信中のボタンと、画面の移動中の帯）を検証する。"""
 
 import re
+from collections import defaultdict
 from pathlib import Path
 
+import pytest
+from jinja2 import Environment, meta
 from support import exchange, login
 
 from poop_detector.gui.assets import asset_url
 
 STATIC = Path(__file__).resolve().parents[1] / "src" / "poop_detector" / "gui" / "static"
 TEMPLATES = STATIC.parent / "templates"
+
+# 行頭から始まる宣言。関数やブロックの中の宣言は字下げしているので当たらない。
+TOP_LEVEL = re.compile(
+    r"^(?:const|let|var|class|(?:async\s+)?function\b\s*\*?)\s*([\w$]+)", re.MULTILINE
+)
+
+
+def page_scripts(template):
+    """テンプレートと、その継承元・取り込み先が読み込むスクリプトの名前を集める。"""
+    environment = Environment(autoescape=True)
+    scripts, seen, waiting = set(), set(), [template]
+    while waiting:
+        name = waiting.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        source = (TEMPLATES / name).read_text("utf-8")
+        scripts.update(re.findall(r"asset\('([\w.]+\.js)'\)", source))
+        waiting.extend(filter(None, meta.find_referenced_templates(environment.parse(source))))
+    return scripts
 
 
 def page(server, path, cookie):
@@ -58,3 +81,20 @@ def test_busy_styles_respect_reduced_motion():
     assert ".page-busy" in css
     assert 'button[aria-busy="true"]' in css
     assert re.search(r"prefers-reduced-motion:\s*reduce\)[^}]*\.page-busy", css)
+
+
+@pytest.mark.parametrize("template", sorted(path.name for path in TEMPLATES.glob("[!_]*.html")))
+def test_scripts_on_the_same_page_do_not_share_top_level_names(template):
+    # 通常のスクリプトはトップレベルの名前を共有する。const などが重なると、後から読むほうが
+    # 「already been declared」で丸ごと動かない。
+    owners = defaultdict(set)
+    for script in page_scripts(template):
+        for name in TOP_LEVEL.findall((STATIC / script).read_text("utf-8")):
+            owners[name].add(script)
+    assert {name: sorted(used) for name, used in owners.items() if len(used) > 1} == {}
+
+
+def test_page_scripts_follow_the_shared_frame_and_partials():
+    assert {"menu.js", "busy.js", "live.js", "clip_storage.js"} <= page_scripts("home.html")
+    assert "bar" not in TOP_LEVEL.findall("    const bar = 1;")
+    assert TOP_LEVEL.findall("const a = 1;\nasync function b() {}\nclass C {}") == ["a", "b", "C"]
