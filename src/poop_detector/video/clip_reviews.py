@@ -1,6 +1,7 @@
 """保存した動画の後処理の結果（自動判定と、旋回候補の分析）の台帳。"""
 
 import json
+import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -281,48 +282,67 @@ class AssessmentStore:
                 )
 
     def claim_stool_notice(self, clip_id: str) -> bool:
-        """同じトレーで便がなくなるまで、映像に残った便の通知を一度に限る。"""
+        """同じトレーで便がなくなるまで、映像に残った便の通知を一度に限る。
+
+        候補の直前と直後の片付けを先に求め、その間に通知があれば同じ便とみなす。通知ごとに
+        片付けを探すと、判定の件数の2乗の時間、書き込みのロックを持ち続けてしまう。
+        """
         with self.connect() as db:
-            claimed = (
-                db.execute(
-                    """UPDATE video_assessments AS candidate SET stool_notice_claimed=1
-                    WHERE candidate.clip_id=? AND candidate.stool_notice_claimed<=0
-                    AND candidate.stool_seen_at IS NOT NULL
-                    AND EXISTS (
-                        SELECT 1 FROM clips c WHERE c.id=candidate.clip_id AND c.label IS NULL
-                        AND NOT EXISTS (
-                            SELECT 1 FROM (
-                                SELECT previous.scene_signature,
-                                    COALESCE(a.stool_seen_at,a.observed_at) AS seen_at,
-                                    a.stool_seen_at IS NULL AS legacy
-                                FROM video_assessments a JOIN clips previous ON previous.id=a.clip_id
-                                WHERE a.stool_notice_claimed=1 OR (
-                                    a.notice_claimed=1
-                                    AND COALESCE(a.notice_label,a.label) IN ('feces','both')
-                                    AND a.location IS NOT 'outside'
-                                )
-                            ) AS sent
-                            WHERE sent.scene_signature IS c.scene_signature
-                            AND sent.seen_at IS NOT NULL
-                            AND (NOT sent.legacy OR ABS(julianday(sent.seen_at)
-                                - julianday(candidate.stool_seen_at)) < 10.0/1440)
-                            AND NOT EXISTS (
-                                SELECT 1 FROM video_assessments a JOIN clips other ON other.id=a.clip_id
-                                WHERE other.scene_signature IS c.scene_signature
-                                AND julianday(a.stool_clear_at) >
-                                    MIN(julianday(sent.seen_at), julianday(candidate.stool_seen_at))
-                                AND julianday(a.stool_clear_at) <
-                                    MAX(julianday(sent.seen_at), julianday(candidate.stool_seen_at))
-                            )
-                        )
-                    )""",
-                    (clip_id,),
-                ).rowcount
-                == 1
+            # 調べてから書くまでの間に、ほかの処理が同じ便の通知の権利を取らないようにする。
+            db.execute("BEGIN IMMEDIATE")
+            candidate = db.execute(
+                """SELECT c.scene_signature AS scene, julianday(a.stool_seen_at) AS seen
+                FROM video_assessments a JOIN clips c ON c.id=a.clip_id
+                WHERE a.clip_id=? AND a.stool_notice_claimed<=0
+                AND a.stool_seen_at IS NOT NULL AND c.label IS NULL""",
+                (clip_id,),
+            ).fetchone()
+            claimed = candidate is not None and not self._stool_already_sent(
+                db, candidate["scene"], candidate["seen"]
             )
+            if claimed:
+                db.execute(
+                    "UPDATE video_assessments SET stool_notice_claimed=1 WHERE clip_id=?",
+                    (clip_id,),
+                )
         if not claimed:
             self.defer_stool_notice(clip_id)
         return claimed
+
+    @staticmethod
+    def _stool_already_sent(db: sqlite3.Connection, scene: str | None, seen: float) -> bool:
+        """seen（ユリウス日）の便を、前後の片付けまでの間に通知済みか。"""
+        values = {"scene": scene, "seen": seen}
+        cleared = db.execute(
+            """SELECT MAX(CASE WHEN at<:seen THEN at END) AS before,
+                MIN(CASE WHEN at>:seen THEN at END) AS after
+            FROM (
+                SELECT julianday(a.stool_clear_at) AS at
+                FROM video_assessments a JOIN clips c ON c.id=a.clip_id
+                WHERE a.stool_clear_at IS NOT NULL AND c.scene_signature IS :scene
+            )""",
+            values,
+        ).fetchone()
+        return (
+            db.execute(
+                """SELECT 1 FROM (
+                    SELECT julianday(COALESCE(a.stool_seen_at,a.observed_at)) AS at,
+                        a.stool_seen_at IS NULL AS legacy
+                    FROM video_assessments a JOIN clips c ON c.id=a.clip_id
+                    WHERE c.scene_signature IS :scene AND (
+                        a.stool_notice_claimed=1 OR (
+                            a.notice_claimed=1
+                            AND COALESCE(a.notice_label,a.label) IN ('feces','both')
+                            AND a.location IS NOT 'outside'
+                        )
+                    )
+                )
+                WHERE (:before IS NULL OR at>=:before) AND (:after IS NULL OR at<=:after)
+                AND at IS NOT NULL AND (NOT legacy OR ABS(at-:seen) < 10.0/1440) LIMIT 1""",
+                {**values, "before": cleared["before"], "after": cleared["after"]},
+            ).fetchone()
+            is not None
+        )
 
     def defer_stool_notice(self, clip_id: str) -> None:
         """片付けの映像が後から判定されたときに、重複扱いした候補を照合し直せるようにする。"""
