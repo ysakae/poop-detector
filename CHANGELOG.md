@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.14.2] - 2026-12-08
+
 ### 修正
 
 - 確認待ちで、動画の保存に失敗した検知（一覧の「未ラベル」の件）を開くと静止画しか見られなかったので、動画がない理由を示し、検知の時刻を含む動画か直前の動画があれば、その場で再生できるようにした。一覧の表示は「動画なし」に変えた（#414）
@@ -341,7 +343,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.14.1...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.14.2...HEAD
+[1.14.2]: https://github.com/ysakae/poop-detector/compare/v1.14.1...v1.14.2
 [1.14.1]: https://github.com/ysakae/poop-detector/compare/v1.14.0...v1.14.1
 [1.14.0]: https://github.com/ysakae/poop-detector/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/ysakae/poop-detector/compare/v1.12.1...v1.13.0
