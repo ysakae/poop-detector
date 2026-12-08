@@ -1,6 +1,6 @@
 {#- 記録の詳細（記録の下）。1件の検知・確定記録の画像とラベル入力欄。一覧は動画の一覧（差分検知）にある。 -#}
 {% extends "base.html" %}
-{% from "_macros.html" import csrf_field, icon, location_field %}
+{% from "_macros.html" import csrf_field, icon, location_field, video_player %}
 {% block content %}
 {% include "_review_bar.html" %}
 {% if not review %}
@@ -9,8 +9,12 @@
 {% if saved %}<div class="message" role="status">保存しました。</div>{% endif %}
 <p class="note">自動検知はうんち・おしっこの候補です。種類を確かめてから記録してください。検知を探すときは<a href="/clips?show=detected">差分検知の動画</a>を、検知されなかったうんち・おしっこは<a href="/records/new">トイレを記録</a>を開いてください。</p>
 {% endif %}
-<div class="workspace reviewing"><article>
-{% if review %}<header class="review-item-title"><h2>検知を確認</h2><p>{{ row.time }}</p></header><div class="review-item"><div class="review-media">{% else %}<h3>{{ row.time }}</h3>{% endif %}
+<div class="workspace reviewing"><article{% if review %} id="clip-detail"{% endif %}>
+{% if review %}<header class="review-item-title"><h2>検知を確認</h2><p>{{ row.time }}</p></header><div class="review-item"><div class="review-media">
+{% if video.id %}{{ video_player(video.id, video.seek, video.at) }}
+<p class="note">{{ video.what }}（{{ video.start }}〜{{ video.end }}）を表示しています。{{ video.reason }}<a href="/clips?id={{ video.id }}">動画の画面で開く</a></p>
+{% else %}<p class="message message-info">{{ video.reason }}画像で確認してください。</p>{% endif %}
+{% else %}<h3>{{ row.time }}</h3>{% endif %}
 {% if row.image %}<figure><img src="/image?id={{ row.id }}" alt="検知時のカメラ画像"><figcaption>{% if review %}検知時の画像{% else %}検知時の画像。静止画だけで判断できない場合は保留してください。{% endif %}</figcaption></figure>{% else %}<p>この記録には画像がありません。</p>{% endif %}
 {% if review %}</div><div class="review-side">{% endif %}
 {% if row.editable %}
@@ -28,11 +32,11 @@
 {% endif %}
 {% if not review %}<details class="clip-more"{% if not row.quick %} open{% endif %}><summary>くわしく入力（場所・開始と完了・メモ・種類不明・保留）</summary>{% endif %}
 <form method="post" action="/save"{% if review %} class="review-editor"{% endif %}>{{ csrf_field(token) }}<input type="hidden" name="id" value="{{ row.id }}">{% if review %}<input type="hidden" name="from" value="review">{% endif %}<fieldset><legend>{{ "確認結果" if review else "実際にはどうでしたか？" }}</legend><div class="choices{% if review %} review-choices{% endif %}">
-{%- for value, text in row.choices -%}
-<label class="choice"><input type="radio" name="label" value="{{ value }}" {% if value == row.selected_label and (not review or not row.quick) %}checked{% endif %} required>{{ {"feces": "うんち", "both": "両方"}.get(value, text) if review else text }}</label>
+{%- for value, text in (row.review_choices if review else row.choices) -%}
+<label class="choice"><input type="radio" name="label" value="{{ value }}" {% if value == row.selected_label and (not review or not row.quick) %}checked{% endif %} required>{{ text }}</label>
 {%- endfor -%}
-</div>{% if review %}<p class="note">うんち・おしっこをしたことだけ分かる場合は「種類不明」を選んでください。</p>{% endif %}</fieldset>
-{{ location_field(locations, row.location) }}
+</div>{% if review %}<p class="note">「判断できない」は確認待ちに残ります。種類だけ分からないときは、<a href="/records/events?id={{ row.id }}">記録の詳細</a>で「種類不明」を選べます。</p>{% endif %}</fieldset>
+{% if review %}<div class="review-record-fields">{{ location_field(locations, row.location) }}</div>{% else %}{{ location_field(locations, row.location) }}{% endif %}
 {% if review %}<details class="review-details"{% if row.has_details %} open{% endif %}><summary>時刻・メモ（任意）</summary><p class="note">{{ timezone }}です。</p>{% else %}
 <p class="note">「種類不明」はうんち・おしっこをしたことは確認できても、種類が分からない場合に選びます。開始・完了時刻は分かる場合だけ入力してください。{{ timezone }}です。</p>{% endif %}<div class="times">
 {%- for name, text, value in row.times -%}
@@ -43,5 +47,5 @@
 </form>{% if not review %}</details>{% endif %}
 {% else %}<p>通知されなかったうんちとして登録されています。</p>{% endif %}
 {% if review %}</div></div>{% endif %}
-</article></div>{% if not review %}<footer>ラベルは画像と同じ保存先のSQLiteに記録します。登録だけで自動学習は行いません。</footer>{% endif %}
+</article></div>{% if review %}<script src="{{ asset('clips.js') }}" defer></script>{% else %}<footer>ラベルは画像と同じ保存先のSQLiteに記録します。登録だけで自動学習は行いません。</footer>{% endif %}
 {% endblock %}

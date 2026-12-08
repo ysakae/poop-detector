@@ -39,6 +39,7 @@ from .clip_pages import (
     render_storage,
     stream_video,
 )
+from .event_video import event_video
 from .pages import (
     DETECTED_CLIPS,
     EVENTS_PAGE,
@@ -233,6 +234,7 @@ def events_page(handler: "Handler", query: Query) -> None:
             ),
         )
         return
+    review = _review_bar(handler, query, f"event:{event_id}")
     page = render_event_detail(
         app.store,
         handler.csrf,
@@ -240,7 +242,8 @@ def events_page(handler: "Handler", query: Query) -> None:
         clip_id=app.clips.for_event(event_id),
         saved=bool(first(query, "saved")),
         title=app.title,
-        review=_review_bar(handler, query, f"event:{event_id}"),
+        review=review,
+        video=event_video(app.clips, row) if review else None,
     )
     handler.respond(200, page)
 

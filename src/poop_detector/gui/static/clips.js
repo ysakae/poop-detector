@@ -185,7 +185,7 @@ document.addEventListener("submit", (event) => {
 
 document.addEventListener("input", (event) => {
     const field = event.target;
-    if (field.matches("#clip-detail .clip-timing input") && field.form.matches(".review-editor")) {
+    if (field.matches('#clip-detail input:is([name="start"], [name="end"])') && field.form?.matches(".review-editor")) {
         field.form.elements.namedItem("end").setCustomValidity("");
     }
 });

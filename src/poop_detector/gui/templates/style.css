@@ -192,7 +192,7 @@ button[aria-busy="true"]{cursor:progress}button[aria-busy="true"]::before{conten
 .review-choices input{flex:none;margin:0}
 .review-record-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:8px;align-items:end}
 .review-record-fields select,.review-editor>label select{width:100%}
-.review-editor:has([name=label]:checked:is([value=none],[value=uncertain])) .review-record-fields{display:none}
+.review-editor:has([name=label]:checked:is([value=none],[value=uncertain],[value=false],[value=unknown])) .review-record-fields{display:none}
 .review-editor:not(:has([name=label]:checked:is([value=feces],[value=both]))) .review-stool{display:none}
 .review-editor .review-details[open]>summary{margin-bottom:12px}
 .review-details .times>*{flex:1 1 10rem;width:auto}
