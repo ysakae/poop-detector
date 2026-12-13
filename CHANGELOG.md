@@ -4,9 +4,11 @@
 
 ## [Unreleased]
 
+## [1.14.4] - 2026-12-13
+
 ### 変更
 
-- Gemini API の判定器で Gemini 4 のモデルを使うとき、プロンプトキャッシュへの書き込みを止めるようにした。Google は 2027年1月12日から Gemini 4 のキャッシュ書き込みを入力単価の1.25倍で課金する。判定は毎回ちがう画像を送る単発の呼び出しで、書いたキャッシュを読み返すことがほぼないため、書き込みを止めて通常の入力単価で払う。Gemini 3 以前のモデルには送らない
+- Gemini API の判定器で Gemini 4 のモデルを使うとき、プロンプトキャッシュへの書き込みを止めるようにした。Google は 2027年1月12日から Gemini 4 のキャッシュ書き込みを入力単価の1.25倍で課金する。判定は毎回ちがう画像を送る単発の呼び出しで、書いたキャッシュを読み返すことがほぼないため、書き込みを止めて通常の入力単価で払う。Gemini 3 以前のモデルには送らない（#420）
 
 ## [1.14.3] - 2026-12-08
 
@@ -353,7 +355,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.14.3...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.14.4...HEAD
+[1.14.4]: https://github.com/ysakae/poop-detector/compare/v1.14.3...v1.14.4
 [1.14.3]: https://github.com/ysakae/poop-detector/compare/v1.14.2...v1.14.3
 [1.14.2]: https://github.com/ysakae/poop-detector/compare/v1.14.1...v1.14.2
 [1.14.1]: https://github.com/ysakae/poop-detector/compare/v1.14.0...v1.14.1
