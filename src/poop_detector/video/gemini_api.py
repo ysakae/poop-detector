@@ -33,6 +33,10 @@ SPECIALIZED_MODELS = {
     "tts",
 }
 CHECK_TIMEOUT = 15
+# Gemini 4 は 2027年1月12日から、キャッシュへの書き込みが入力単価の1.25倍になる。
+# 判定は毎回ちがう画像を送る単発の呼び出しで、書いたキャッシュを読み返すことがほぼないので、
+# 書き込みを止めて通常の入力単価で払う。Gemini 3 以前はこの設定の対象外なので送らない。
+NO_CACHE_WRITE_PREFIX = "gemini-4"
 INVALID_OUTPUT = "Gemini API から有効な判定を取得できません"
 HTTP_ERRORS = {
     400: ("要求が拒否されました。API キーとモデルの設定を確認してください", "rejected"),
@@ -161,6 +165,8 @@ class GeminiApiJudge:
                 "responseJsonSchema": schema,
             },
         }
+        if self.model.startswith(NO_CACHE_WRITE_PREFIX):
+            body["cacheControl"] = {"mode": "OFF"}
         response = _request(
             "POST", f"{self.path}:generateContent", JUDGE_TIMEOUT, json.dumps(body).encode()
         )
