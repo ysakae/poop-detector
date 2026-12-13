@@ -173,6 +173,33 @@ def test_sends_images_and_schema_and_measures_tokens(gemini, tmp_path, monkeypat
         "responseMimeType": "application/json",
         "responseJsonSchema": TRAY_SCHEMA,
     }
+    assert "cacheControl" not in payload
+
+
+def test_gemini_4_requests_turn_off_cache_writes(gemini, tmp_path):
+    requests, responses = gemini
+    (tmp_path / "frame.jpg").write_bytes(b"image")
+    result = dict.fromkeys(TRAY_SCHEMA["required"])
+    result["label"] = "none"
+    responses.append(
+        Response(
+            200,
+            json.dumps(
+                {
+                    "candidates": [
+                        {
+                            "finishReason": "STOP",
+                            "content": {"parts": [{"text": json.dumps(result)}]},
+                        }
+                    ]
+                }
+            ).encode(),
+        )
+    )
+    judge = build_judge("gemini-api", "gemini-4-hydrogen")
+    assert judge.judge(tmp_path, "判定", ["frame.jpg"], TRAY_SCHEMA) == result
+    payload = json.loads(requests[0][2])
+    assert payload["cacheControl"] == {"mode": "OFF"}
 
 
 @pytest.mark.parametrize(
