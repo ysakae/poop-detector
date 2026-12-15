@@ -322,14 +322,14 @@ def test_advice_page_hides_form_when_judge_unavailable(gui, monkeypatch):
     assert 'action="/advice/threads"' not in html
 
 
-def test_today_grams(gui):
-    from poop_detector.gui.advice_page import today_grams
+def test_today_guide(gui):
+    from poop_detector.gui.advice_page import TodayGuide, today_guide
     from poop_detector.timezones import local_today
 
     server, store, _ = gui
-    assert today_grams(store.database, local_today()) is None
+    assert today_guide(store.database, local_today()) is None
     setup_guide(server, store)
-    assert today_grams(store.database, local_today()) == (104, False)
+    assert today_guide(store.database, local_today()) == TodayGuide(104, False, "", "")
 
 
 def test_advice_status_for_unknown_thread_is_404(gui):
@@ -494,7 +494,8 @@ def test_treat_budget_tracks_main_food_and_edits(gui):
 
     assert record(food=food.name, grams="20")[0] == 303
     assert record(food="おやつA", energy_kcal="10", meal_type="treat")[0] == 303
-    assert last_feeding(store.database) == (food.name, 200)
+    last = last_feeding(store.database)
+    assert (last.food, last.amount_dg) == (food.name, 200)
     treat = next(row for row in entries(store.database, today) if row.is_treat)
     assert treat.energy_dk == 100
     html = request(server, "GET", ADVICE)[1].decode()

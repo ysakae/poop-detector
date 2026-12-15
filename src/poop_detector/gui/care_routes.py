@@ -14,6 +14,7 @@ from ..records.care import (
     entries,
     feeding_history,
     format_grams,
+    last_feeding,
     parse_amount,
     quick_entry,
     save_entry,
@@ -23,6 +24,7 @@ from ..records.feeding_plans import plans_for_day, save_plan, stop_plan
 from ..records.foods import active_foods
 from ..records.weights import Weight, parse_day, weights
 from ..timezones import local_now, local_today, to_local
+from .advice_page import snapshot, suggested_meal
 from .pages import Query, message_page
 from .routes import Form, first, get, post
 from .templating import render_template
@@ -46,11 +48,8 @@ def _timeline(
     """
     items: list[tuple[str, dict[str, str]]] = []
     for row in rows:
-        amount = f"{row.grams} g" if row.grams else ""
         energy = f"{format_grams(row.energy_dk)} kcal" if row.energy_dk is not None else ""
-        detail = " ／ ".join(
-            part for part in (row.food, amount, energy, row.actor, row.note) if part
-        )
+        detail = " ／ ".join(part for part in (row.meal_text, energy, row.actor, row.note) if part)
         items.append(
             (
                 row.at.strftime("%H:%M:%S"),
@@ -100,6 +99,7 @@ def _render(
     selected_plan: str = "",
     deleted: bool = False,
     treat: bool = False,
+    suggest: bool = False,
 ) -> None:
     store = handler.app.store
     rows = entries(store.database, day)
@@ -122,12 +122,20 @@ def _render(
         return
     records = store.records_between(day, day)
     food, grams, food_history = feeding_history(store.database)
+    last = edit or last_feeding(store.database)
+    mix_food, mix_grams = (last.mix_food, last.mix_grams) if last else ("", "")
+    current = snapshot(store.database, day) if day == local_today() and not edit else None
+    mix = current.mix if current else None
+    meal = suggested_meal(current) if current else None
     if edit:
         food, grams = edit.food, edit.grams
     elif treat:
-        food, grams = "", ""
+        food = grams = mix_food = mix_grams = ""
+    elif suggest and mix and meal:
+        food, mix_food = mix.old_name, mix.new_name
+        grams, mix_grams = (str(value) for value in meal)
     kinds = (edit.kind,) if edit else tuple(KINDS)
-    amounts = [row.amount_dg for row in rows if not row.is_treat and row.amount_dg is not None]
+    amounts = [row.total_dg for row in rows if not row.is_treat and row.total_dg is not None]
     page = render_template(
         "care.html",
         title=handler.app.title,
@@ -141,6 +149,11 @@ def _render(
         form_kinds=kinds,
         food=food,
         grams=grams,
+        mix_food=mix_food,
+        mix_grams=mix_grams,
+        mix=mix,
+        meal_mix=mix.text(sum(meal)) if mix and meal else "",
+        suggested=bool(suggest and meal),
         food_history=food_history,
         registered_foods=active_foods(store.database),
         meal_type="treat" if (edit.is_treat if edit else treat) else "main",
@@ -172,6 +185,7 @@ def care_page(handler: "Handler", query: Query) -> None:
         selected_plan=first(query, "plan"),
         deleted=first(query, "deleted") == "1",
         treat=first(query, "treat") == "1",
+        suggest=first(query, "suggest") == "1",
     )
 
 
@@ -219,6 +233,8 @@ def save_care(handler: "Handler", form: Form) -> None:
                 if kind == "feeding"
                 else None
             ),
+            mix_food=values.get("mix_food", ""),
+            mix_amount_dg=parse_amount(values.get("mix_grams", ""), label="混ぜたフードの量"),
         )
         plan_id = values.get("plan_id") or None
         view_day = values.get("view_day")

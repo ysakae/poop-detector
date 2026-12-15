@@ -2,7 +2,7 @@
 
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from uuid import uuid4
@@ -31,10 +31,31 @@ class CareEntry:
     is_treat: bool = False
     # 食べた分のカロリーを直接記録するときは0.1 kcal単位で保持する。
     energy_dk: int | None = None
+    # フードの切り替えなどで food に混ぜた、2つ目のフードとその量。
+    mix_food: str = ""
+    mix_amount_dg: int | None = None
 
     @property
     def grams(self) -> str:
         return format_grams(self.amount_dg)
+
+    @property
+    def mix_grams(self) -> str:
+        return format_grams(self.mix_amount_dg)
+
+    @property
+    def total_dg(self) -> int | None:
+        """混ぜたフードも含めた量。量のない記録は None。"""
+        if self.amount_dg is None:
+            return None
+        return self.amount_dg + (self.mix_amount_dg or 0)
+
+    @property
+    def meal_text(self) -> str:
+        """銘柄と量を、画面に出す1つの文字列にする。"""
+        if self.mix_food:
+            return f"{self.food} {self.grams} g ＋ {self.mix_food} {self.mix_grams} g"
+        return feeding_text(self.food, self.amount_dg)
 
 
 def format_grams(amount_dg: int | None) -> str:
@@ -61,14 +82,17 @@ def parse_amount(value: str, *, label: str = "給餌量", unit: str = "g") -> in
 
 def feeding_history(database: Database) -> tuple[str, str, list[str]]:
     with database.connect() as db:
-        food, amount, _ = _last_feeding(db) or ("", None, None)
+        last = _last_feeding(db)
         names = db.execute(
-            """SELECT food FROM care_entries WHERE kind='feeding' AND food != '' AND deleted_at IS NULL
-            GROUP BY food ORDER BY MAX(at) DESC, food"""
+            """SELECT food FROM (
+                SELECT food, at FROM care_entries WHERE kind='feeding' AND deleted_at IS NULL
+                UNION ALL
+                SELECT mix_food, at FROM care_entries WHERE kind='feeding' AND deleted_at IS NULL
+            ) WHERE food != '' GROUP BY food ORDER BY MAX(at) DESC, food"""
         ).fetchall()
     return (
-        food,
-        format_grams(amount),
+        last.food if last else "",
+        last.grams if last else "",
         [row["food"] for row in names],
     )
 
@@ -92,7 +116,7 @@ def feeding_totals(database: Database, first: date, last: date) -> dict[date, di
     end = datetime.combine(last + timedelta(days=1), time.min).astimezone(UTC).isoformat()
     with database.connect() as db:
         rows = db.execute(
-            """SELECT at, food, amount_dg FROM care_entries
+            """SELECT at, food, amount_dg, mix_food, mix_amount_dg FROM care_entries
             WHERE kind='feeding' AND amount_dg IS NOT NULL AND deleted_at IS NULL
             AND at >= ? AND at < ?""",
             (start, end),
@@ -100,8 +124,13 @@ def feeding_totals(database: Database, first: date, last: date) -> dict[date, di
     totals: dict[date, dict[str, int]] = {}
     for row in rows:
         foods = totals.setdefault(to_local(row["at"]).date(), {})
-        food = row["food"].strip()
-        foods[food] = foods.get(food, 0) + row["amount_dg"]
+        for name, amount in (
+            (row["food"], row["amount_dg"]),
+            (row["mix_food"], row["mix_amount_dg"]),
+        ):
+            if amount is not None:
+                food = name.strip()
+                foods[food] = foods.get(food, 0) + amount
     return totals
 
 
@@ -116,6 +145,8 @@ def _entry(row: sqlite3.Row) -> CareEntry:
         row["amount_dg"],
         bool(row["is_treat"]),
         row["energy_dk"],
+        row["mix_food"],
+        row["mix_amount_dg"],
     )
 
 
@@ -151,7 +182,14 @@ def _save_entry(db: sqlite3.Connection, entry: CareEntry, plan_id: str | None) -
     energy = entry.energy_dk if entry.kind == "feeding" else None
     if energy is not None and energy <= 0:
         raise InvalidInputError("カロリーは正の数で入力してください")
-    if len(food) > 120:
+    mix_food = entry.mix_food.strip() if entry.kind == "feeding" else ""
+    mix_amount = entry.mix_amount_dg if entry.kind == "feeding" else None
+    if mix_food or mix_amount is not None:
+        if is_treat:
+            raise InvalidInputError("おやつには混ぜたフードを記録できません")
+        if not (food and amount and mix_food and mix_amount):
+            raise InvalidInputError("混ぜたときは、両方の銘柄と量を入力してください")
+    if max(len(food), len(mix_food)) > 120:
         raise InvalidInputError("フードの銘柄は120文字以内で入力してください")
     stamp = entry.at.astimezone(UTC).isoformat()
     plan_day = entry.at.astimezone().date().isoformat()
@@ -172,7 +210,7 @@ def _save_entry(db: sqlite3.Connection, entry: CareEntry, plan_id: str | None) -
         planned_meal = entry.kind == "feeding" and not is_treat
         if not db.execute(
             """UPDATE care_entries SET at=?, kind=?, note=?, food=?, amount_dg=?,
-            is_treat=?, energy_dk=?,
+            is_treat=?, energy_dk=?, mix_food=?, mix_amount_dg=?,
             plan_id=CASE WHEN ? AND plan_day=? THEN plan_id END,
             plan_day=CASE WHEN ? AND plan_day=? THEN plan_day END
             WHERE id=? AND deleted_at IS NULL""",
@@ -184,6 +222,8 @@ def _save_entry(db: sqlite3.Connection, entry: CareEntry, plan_id: str | None) -
                 amount,
                 is_treat,
                 energy,
+                mix_food,
+                mix_amount,
                 planned_meal,
                 plan_day,
                 planned_meal,
@@ -196,7 +236,8 @@ def _save_entry(db: sqlite3.Connection, entry: CareEntry, plan_id: str | None) -
     identifier = uuid4().hex
     db.execute(
         """INSERT INTO care_entries (id, at, kind, actor, note, food, amount_dg, plan_id, plan_day,
-        is_treat, energy_dk) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        is_treat, energy_dk, mix_food, mix_amount_dg)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             identifier,
             stamp,
@@ -209,6 +250,8 @@ def _save_entry(db: sqlite3.Connection, entry: CareEntry, plan_id: str | None) -
             plan_day if plan_id else None,
             is_treat,
             energy,
+            mix_food,
+            mix_amount,
         ),
     )
     return identifier
@@ -227,20 +270,19 @@ def delete_entry(database: Database, identifier: str) -> date:
         return to_local(row["at"]).date()
 
 
-def last_feeding(database: Database) -> tuple[str, int | None] | None:
-    """銘柄か量を入れた直近の給餌の (銘柄, 0.1 g単位の量)。なければ None。"""
+def last_feeding(database: Database) -> CareEntry | None:
+    """銘柄か量を入れた直近の主食の給餌。なければ None。"""
     with database.connect() as db:
-        last = _last_feeding(db)
-    return (last[0], last[1]) if last else None
+        return _last_feeding(db)
 
 
-def _last_feeding(db: sqlite3.Connection) -> tuple[str, int | None, int | None] | None:
+def _last_feeding(db: sqlite3.Connection) -> CareEntry | None:
     row = db.execute(
-        """SELECT food, amount_dg, energy_dk FROM care_entries
+        """SELECT * FROM care_entries
         WHERE kind='feeding' AND deleted_at IS NULL
         AND is_treat=0 AND (food != '' OR amount_dg IS NOT NULL) ORDER BY at DESC, rowid DESC LIMIT 1"""
     ).fetchone()
-    return (row["food"], row["amount_dg"], row["energy_dk"]) if row else None
+    return _entry(row) if row else None
 
 
 def feeding_text(food: str, amount_dg: int | None) -> str:
@@ -277,8 +319,9 @@ def quick_entry(
         last = _last_feeding(db) if kind == "feeding" else None
         if kind == "feeding" and last is None and not plan_id:
             return None
-        food, amount, energy = last or ("", None, None)
-        entry = CareEntry("", now, kind, actor, "", food, amount, energy_dk=energy)
+        entry = CareEntry("", now, kind, actor, "")
+        if last is not None:
+            entry = replace(last, id="", at=now, actor=actor, note="")
         return _save_entry(db, entry, plan_id)
 
 

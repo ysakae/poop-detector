@@ -82,6 +82,13 @@ def _guide_lines(context: AdviceContext) -> list[str]:
         "1日の量: " + ("不明（フードのカロリー未登録）" if grams is None else f"{grams:.0f} g"),
         f"1回の量: {'不明' if per_meal is None else f'{per_meal:.0f} g'}（{guide.meals}回）",
     ]
+    mix = context.mix
+    if mix is not None:
+        lines.append(
+            f"フードの切り替え: {_data(mix.old_name)} から {_data(mix.new_name)} へ"
+            f"（{mix.days}日間の{mix.day}日目）。今日は {_data(mix.new_name)} を重さで{mix.percent}%"
+            + ("" if grams is None else f"。1日の内訳: {_data(mix.text(grams))}")
+        )
     return lines + [f"注意: {warning}" for warning in advice.warnings]
 
 

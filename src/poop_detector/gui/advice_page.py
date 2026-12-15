@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from math import floor
 
-from ..features.advice.context import current_advice
+from ..features.advice.context import Mix, current_advice, current_mix
 from ..features.advice.jobs import waiting_position
 from ..records.advice import Message, Thread
 from ..records.breeds import SIZE_NAMES
@@ -31,27 +31,80 @@ WORKING = "回答を作っています"
 
 @dataclass(frozen=True)
 class Snapshot:
-    """画面を作る時点の、プロフィール・体重・目安。"""
+    """画面を作る時点の、プロフィール・体重・目安と、フードの切り替え中の混ぜ方。"""
 
     profile: PetProfile
     weights: list[Weight]
     advice: Advice
+    mix: Mix | None
 
 
 def snapshot(database: Database, today: date) -> Snapshot:
     """記録から目安を計算する。止めたフードのカロリーは使わない。"""
-    profile = load_profile(database)
+    profile = load_profile(database).on(today)
     rows = weights(database)
-    return Snapshot(profile, rows, current_advice(database, today, rows))
+    return Snapshot(
+        profile, rows, current_advice(database, today, rows), current_mix(database, today)
+    )
 
 
-def today_grams(database: Database, today: date) -> tuple[int, bool] | None:
-    """今日の1日の量の目安（g、1 g 単位）と、警告があるか。出せないときは None。"""
-    advice = snapshot(database, today).advice
-    guide = advice.guide
+@dataclass(frozen=True)
+class TodayGuide:
+    """ホームに出す今日の目安。mix と meal_mix は、切り替え中の1日分と1回分の内訳。"""
+
+    grams: int
+    warned: bool
+    mix: str
+    meal_mix: str
+
+
+def today_guide(database: Database, today: date) -> TodayGuide | None:
+    """今日の1日の量の目安（g、1 g 単位）。出せないときは None。"""
+    current = snapshot(database, today)
+    guide = current.advice.guide
     if guide is None or guide.grams_per_day is None:
         return None
-    return round(guide.grams_per_day), bool(advice.warnings)
+    meal = suggested_meal(current)
+    return TodayGuide(
+        round(guide.grams_per_day),
+        bool(current.advice.warnings),
+        current.mix.text(guide.grams_per_day) if current.mix else "",
+        current.mix.text(sum(meal)) if current.mix and meal else "",
+    )
+
+
+def suggested_meal(current: Snapshot) -> tuple[int, int] | None:
+    """切り替え中の1回分の（いまのフード, 新しいフード）の g。決められないときは None。"""
+    guide = current.advice.guide
+    if current.mix is None or guide is None or guide.grams_per_meal is None:
+        return None
+    old, new = current.mix.split(guide.grams_per_meal)
+    return (old, new) if old and new else None
+
+
+def switch_view(current: Snapshot, today: date) -> dict[str, object] | None:
+    """フードの切り替えの説明。予定がないか、終わっていれば None。"""
+    switch = current.profile.switch
+    if switch is None:
+        return None
+    if today < switch.start:
+        return {
+            "text": f"{switch.start.month}/{switch.start.day} から切り替えます。",
+            "day": "",
+            "meal": "",
+        }
+    mix, guide = current.mix, current.advice.guide
+    if mix is None:
+        return None
+    meal = suggested_meal(current)
+    return {
+        "text": (
+            f"フードの切り替え中（{mix.day}日目／{mix.days}日）："
+            f"今日は {mix.new_name} を重さで {mix.percent}% 混ぜます。"
+        ),
+        "day": mix.text(guide.grams_per_day) if guide and guide.grams_per_day is not None else "",
+        "meal": mix.text(sum(meal)) if meal else "",
+    }
 
 
 def _headline(guide: Guide) -> str:
@@ -106,7 +159,9 @@ def intake_view(database: Database, today: date) -> tuple[list[dict[str, str]], 
     return rows, average, summary[-1]
 
 
-def budget_view(intake: DayIntake, guide: Guide | None) -> dict[str, str | int | bool]:
+def budget_view(
+    intake: DayIntake, guide: Guide | None, mix: Mix | None = None
+) -> dict[str, str | int | bool]:
     """今日の記録を表示し、確認できる場合に主食を何 g 足せるか示す。"""
     view: dict[str, str | int | bool] = {
         "main": f"{intake.main_kcal:.1f}",
@@ -128,6 +183,8 @@ def budget_view(intake: DayIntake, guide: Guide | None) -> dict[str, str | int |
         view["adjusted"] = f"{(target - intake.treat_kcal) * grams_per_kcal:.1f}"
     remaining = max(0.0, target - intake.known_kcal) * grams_per_kcal
     view["remaining"] = f"{remaining:.1f}"
+    if mix is not None and round(remaining):
+        view["remaining_mix"] = mix.text(remaining)
     return view
 
 

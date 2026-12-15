@@ -16,7 +16,7 @@ if (defaultNote) {
     const mealType = document.querySelector("#feeding-meal-type");
     mealType.addEventListener("change", () => {
         if (mealType.value !== "treat" || defaultNote.hidden) return;
-        for (const field of ["#feeding-food", "#feeding-grams"]) {
+        for (const field of ["#feeding-food", "#feeding-grams", "#feeding-mix-food", "#feeding-mix-grams"]) {
             const input = document.querySelector(field);
             if (input.value === input.defaultValue) input.value = "";
         }

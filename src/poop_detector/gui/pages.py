@@ -15,7 +15,7 @@ from ..records.record_stats import summarize_records
 from ..timezones import local_now, local_today, parse_local, timezone_label, to_local
 from ..video.clip_storage import DEFAULT_DISK_MIB
 from ..video.clips import CLIP_LABELS, ClipStore
-from .advice_page import today_grams
+from .advice_page import today_guide
 from .clip_pages import capacity_info, clips_url
 from .list_time import ListTime, by_day, list_time
 from .sheet_page import SheetSummary
@@ -254,7 +254,7 @@ def care_url(entry: CareEntry) -> str:
 
 def _recorded_notice(entry: CareEntry) -> dict[str, str]:
     """ホームから記録した直後の知らせ。何を記録したかと、直す画面の URL。"""
-    detail = feeding_text(entry.food, entry.amount_dg) if entry.kind == "feeding" else ""
+    detail = entry.meal_text if entry.kind == "feeding" else ""
     name = "ごはん" if entry.kind == "feeding" else "シート交換"
     return {"text": f"{name}（{detail}）" if detail else name, "url": care_url(entry)}
 
@@ -273,7 +273,7 @@ class LastCare:
 def _care_row(label: str, icon: str, entry: CareEntry | None, today: date) -> LastCare:
     if entry is None:
         return LastCare(label, icon, None, "", "")
-    amount = feeding_text("", entry.amount_dg) if entry.kind == "feeding" else ""
+    amount = feeding_text("", entry.total_dg) if entry.kind == "feeding" else ""
     return LastCare(label, icon, list_time(entry.at.isoformat(), today), amount, care_url(entry))
 
 
@@ -318,7 +318,7 @@ def render_home(
     today = local_today()
     daily, _, _ = summarize_records(store.records_between(today, today), today, today)
     cared = care_entries(store.database, today)
-    fed = [entry.amount_dg for entry in cared if entry.amount_dg and not entry.is_treat]
+    fed = [entry.total_dg for entry in cared if entry.total_dg and not entry.is_treat]
     last = last_feeding(store.database)
     done = next((entry for entry in cared if recorded and entry.id == recorded), None)
     recent = [
@@ -340,9 +340,9 @@ def render_home(
         today=today,
         daily=daily,
         food_grams=format_grams(sum(fed)),
-        guide_today=today_grams(store.database, today),
+        guide_today=today_guide(store.database, today),
         token=token,
-        quick_feed=feeding_text(*last) if last else "",
+        quick_feed=last.meal_text if last else "",
         recorded=_recorded_notice(done) if done else None,
         quick=HOME_QUICK,
         next_feeding=next(
