@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-15
+
 ### 追加
 
 - フードの切り替え中に、2つのフードを混ぜて与える場合に対応した。1回の給餌に「別のフードを混ぜた」として2つ目の銘柄と量を記録でき、日ごとの量・カロリー・前回と同じごはんの記録に両方を反映する（#424）
@@ -374,7 +376,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.15.0...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.16.0...HEAD
+[1.16.0]: https://github.com/ysakae/poop-detector/compare/v1.15.0...v1.16.0
 [1.15.0]: https://github.com/ysakae/poop-detector/compare/v1.14.4...v1.15.0
 [1.14.4]: https://github.com/ysakae/poop-detector/compare/v1.14.3...v1.14.4
 [1.14.3]: https://github.com/ysakae/poop-detector/compare/v1.14.2...v1.14.3
