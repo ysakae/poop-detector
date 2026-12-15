@@ -951,6 +951,21 @@ def migrate_to_v49(db: sqlite3.Connection) -> None:
     )
 
 
+def migrate_to_v50(db: sqlite3.Connection) -> None:
+    """フードのバーコード（JAN）の表と、バーコードでのカロリー探しの列を足す。
+
+    容量違いの袋は番号が違うので、1つのフードに複数の番号を結び付ける。
+    """
+    db.execute(
+        """CREATE TABLE food_barcodes (
+            code TEXT PRIMARY KEY,
+            food_id TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )"""
+    )
+    db.execute("ALTER TABLE food_lookups ADD COLUMN barcode TEXT NOT NULL DEFAULT ''")
+
+
 # MIGRATIONS[i] は版 i から版 i+1 への移行。末尾に足していく。
 MIGRATIONS: Sequence[Callable[[sqlite3.Connection], None]] = (
     migrate_to_v1,
@@ -1002,6 +1017,7 @@ MIGRATIONS: Sequence[Callable[[sqlite3.Connection], None]] = (
     migrate_to_v47,
     migrate_to_v48,
     migrate_to_v49,
+    migrate_to_v50,
 )
 LATEST_VERSION = len(MIGRATIONS)
 

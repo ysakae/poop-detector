@@ -1039,3 +1039,32 @@ def test_v48_database_keeps_clips_and_indexes_their_detection(tmp_path):
             )
         )
         assert "clips_by_event" in plan
+
+
+def test_v49_foods_and_lookups_survive_adding_barcodes(tmp_path):
+    path = tmp_path / "barcodes.sqlite3"
+    with sqlite3.connect(path) as db:
+        for migration in MIGRATIONS[:49]:
+            migration(db)
+        db.execute("PRAGMA user_version = 49")
+        db.execute(
+            "INSERT INTO foods (id, name, kcal_dk, created_at) "
+            "VALUES ('f', 'ふつう', 3850, '2026-12-03T00:00:00+00:00')"
+        )
+        db.execute(
+            "INSERT INTO food_lookups (id, name, status, requested_at) "
+            "VALUES ('l', 'ふつう', 'queued', '2026-12-03T00:00:00+00:00')"
+        )
+    with Database(path).connect() as db:
+        assert schema_version(db) == LATEST_VERSION
+        assert tuple(db.execute("SELECT id, name, kcal_dk FROM foods").fetchone()) == (
+            "f",
+            "ふつう",
+            3850,
+        )
+        assert tuple(db.execute("SELECT id, name, barcode FROM food_lookups").fetchone()) == (
+            "l",
+            "ふつう",
+            "",
+        )
+        assert db.execute("SELECT COUNT(*) FROM food_barcodes").fetchone()[0] == 0

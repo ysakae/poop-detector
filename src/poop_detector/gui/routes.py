@@ -605,6 +605,7 @@ def logout(handler: "Handler", _form: Form) -> None:
     "/assets/menu.js",
     "/assets/busy.js",
     "/assets/advice.js",
+    "/assets/barcode.js",
     "/assets/notification_target.js",
 )
 def asset(handler: "Handler", query: Query) -> None:

@@ -1,5 +1,6 @@
 """ごはんの目安・プロフィール・家族で共有する相談と、フードの登録の画面。"""
 
+import base64
 import json
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode
@@ -18,8 +19,10 @@ from ..records.advice import (
     thread,
     threads,
 )
+from ..records.barcodes import food_of, link_barcode, parse_barcode, unlink_barcode
 from ..records.breeds import BREEDS, SIZE_CLASSES, SIZE_NAMES, find_breed
 from ..records.foods import (
+    MAX_NAME_LENGTH,
     Food,
     Lookup,
     active_foods,
@@ -47,6 +50,7 @@ from .advice_page import (
     snapshot,
     thread_rows,
 )
+from .barcode_image import PHOTO_ERROR, read_barcode
 from .pages import Query
 from .routes import Form, first, get, is_admin, post
 from .templating import render_template
@@ -88,15 +92,25 @@ def _food(food: Food) -> dict[str, object]:
         "name": food.name,
         "kcal": format_kcal(food.kcal_dk),
         "source_url": _safe_url(food.source_url),
+        "barcodes": food.barcodes,
     }
 
 
 def _lookup(lookup: Lookup) -> dict[str, object]:
+    done = lookup.status == "done"
+    status = STATUSES.get(lookup.status, lookup.status)
+    if done and lookup.kcal_dk is None:
+        status = "カロリーは見つかりませんでした" if lookup.product_name else "見つかりませんでした"
     return {
-        "name": lookup.name,
+        "title": lookup.name or f"バーコード {lookup.barcode}",
+        # バーコードで探したときは、見つかった商品名を登録名の下書きにする。
+        "name": lookup.name or lookup.product_name[:MAX_NAME_LENGTH],
+        "barcode": lookup.barcode,
         "status": lookup.status,
-        "status_text": STATUSES.get(lookup.status, lookup.status),
-        "done": lookup.status == "done" and lookup.kcal_dk is not None,
+        "status_text": status,
+        "done": done,
+        # 商品が分かっていれば、カロリーだけを袋の表示から書き足して登録できる。
+        "draft": done and (lookup.kcal_dk is not None or bool(lookup.product_name)),
         "product_name": lookup.product_name,
         "maker": lookup.maker,
         "kcal": "" if lookup.kcal_dk is None else format_kcal(lookup.kcal_dk),
@@ -142,13 +156,25 @@ def _render(
     error: str = "",
     fields: dict[str, str] | None = None,
     lookup_name: str = "",
+    barcode: str = "",
 ) -> None:
+    """フードの画面。barcode は、入力されたまま（誤りを含みうる）の番号。"""
     database = handler.app.store.database
+    foods = active_foods(database)
+    try:
+        code = parse_barcode(barcode) if barcode else ""
+    except InvalidInputError as problem:
+        code = ""
+        error = error or str(problem)
+    owner = food_of(database, code) if code else None
     page = render_template(
         "advice_foods.html",
         title=handler.app.title,
         token=handler.csrf,
-        foods=[_food(food) for food in active_foods(database)],
+        foods=[_food(food) for food in foods],
+        barcode=barcode,
+        code=code,
+        owner=next((_food(food) for food in foods if food.id == owner), None),
         lookups=[_lookup(lookup) for lookup in recent_lookups(database)],
         names=unregistered_names(database),
         lookup_problem=_lookup_problem(handler),
@@ -164,16 +190,68 @@ def _user_id(handler: "Handler") -> str:
 
 
 @get(FOODS)
-def foods_page(handler: "Handler", _query: Query) -> None:
-    _render(handler)
+def foods_page(handler: "Handler", query: Query) -> None:
+    _render(handler, barcode=first(query, "barcode"))
+
+
+@post("/advice/foods/barcode/read")
+def read_barcode_photo(handler: "Handler", form: Form) -> None:
+    """写真のバーコードの番号を JSON で返す（static/barcode.js が使う）。写真は保存しない。"""
+    try:
+        code = read_barcode(base64.b64decode(form.fields.get("image", ""), validate=True))
+    except ValueError as error:  # base64 の誤りと InvalidInputError
+        message = str(error) if isinstance(error, InvalidInputError) else PHOTO_ERROR
+        status, data = 400, {"error": message}
+    else:
+        status, data = 200, {"code": code or ""}
+        if code is None:
+            status = 422
+            data = {
+                "error": "バーコードを読み取れませんでした。"
+                "明るい場所で正面から大きく撮り直すか、下の欄に番号を入力してください。"
+            }
+    handler.respond(status, json.dumps(data), "application/json; charset=utf-8")
+
+
+@post("/advice/foods/barcode/link")
+def link_food_barcode(handler: "Handler", form: Form) -> None:
+    """登録済みのフードに、容量違いなどのバーコードを足す。"""
+    code = form.fields.get("barcode", "")
+    try:
+        link_barcode(handler.app.store.database, code, form.fields.get("food_id", ""))
+    except InvalidInputError as error:
+        _render(handler, error=str(error), barcode=code)
+        return
+    handler.redirect(f"{FOODS}?{urlencode({'barcode': code})}")
+
+
+@post("/advice/foods/barcode/unlink")
+def unlink_food_barcode(handler: "Handler", form: Form) -> None:
+    code = form.fields.get("barcode", "")
+    try:
+        unlink_barcode(handler.app.store.database, code)
+    except InvalidInputError as error:
+        _render(handler, error=str(error), barcode=code)
+        return
+    handler.redirect(f"{FOODS}?{urlencode({'barcode': code})}")
 
 
 @post("/advice/foods/lookup")
 def lookup_food(handler: "Handler", form: Form) -> None:
     try:
-        request_lookup(handler.app.store.database, form.fields.get("name", ""), _user_id(handler))
+        request_lookup(
+            handler.app.store.database,
+            form.fields.get("name", ""),
+            _user_id(handler),
+            barcode=form.fields.get("barcode", ""),
+        )
     except InvalidInputError as error:
-        _render(handler, error=str(error), lookup_name=form.fields.get("name", ""))
+        _render(
+            handler,
+            error=str(error),
+            lookup_name=form.fields.get("name", ""),
+            barcode=form.fields.get("barcode", ""),
+        )
         return
     handler.redirect(FOODS)
 
@@ -189,9 +267,10 @@ def register_food(handler: "Handler", form: Form) -> None:
             source_url=parse_source_url(values.get("source_url", "").strip()),
             user_id=_user_id(handler),
             food_id=values.get("food_id", ""),
+            barcode=values.get("barcode", ""),
         )
     except InvalidInputError as error:
-        _render(handler, error=str(error), fields=dict(values))
+        _render(handler, error=str(error), fields=dict(values), barcode=values.get("barcode", ""))
         return
     handler.redirect(FOODS)
 

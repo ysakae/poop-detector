@@ -79,6 +79,8 @@ logger = logging.getLogger(__name__)
 TOO_MANY = "要求が多すぎます。しばらく待ってから開き直してください。"
 ACCESS_DENIED = "アクセスできません。ブラウザーで開き、パスキーでログインしてください。"
 MAX_FORM_BYTES = 16384
+# 写真を送るルートだけは、縮めた JPEG の base64 が入る大きさまで受け付ける。
+FORM_LIMITS = {"/advice/foods/barcode/read": 4 * 1024 * 1024}
 # media-src の blob: は、ホームのライブ映像（static/live-h264.js）が MediaSource・ManagedMediaSource を
 # <video> に渡すために要る（URL.createObjectURL の blob: の URL。Chrome はメインのスレッドの MediaSource を
 # srcObject に渡せない）。blob: の URL は同じページのスクリプトしか作れず、script-src は 'self' のままなので、
@@ -282,13 +284,13 @@ class Admission:
         return None
 
 
-async def read_form(request: Request) -> Form | None:
+async def read_form(request: Request, limit: int = MAX_FORM_BYTES) -> Form | None:
     """URL エンコードのフォームを読む。大きすぎるか読めなければ None。"""
     try:
         length = int(request.headers.get("content-length", "0"))
     except ValueError:
         return None
-    if not 0 < length <= MAX_FORM_BYTES:
+    if not 0 < length <= limit:
         return None
     body = bytearray()
     async for chunk in request.stream():
@@ -373,7 +375,7 @@ async def dispatch(request: Request) -> Response:
     if request.method == "GET":
         await run_in_threadpool(as_viewer, GET_ROUTES[url.path], exchange, parse_qs(url.query))
     else:
-        form = await read_form(request)
+        form = await read_form(request, FORM_LIMITS.get(url.path, MAX_FORM_BYTES))
         if form is None:
             return Response(save_failed_page(gui.title), 400, media_type=HTML)
         if not exchange.csrf or not hmac.compare_digest(form.fields.get("csrf", ""), exchange.csrf):

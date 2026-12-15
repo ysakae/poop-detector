@@ -373,3 +373,54 @@ class _Pipe(io.RawIOBase):
 
     def close(self):
         self.close_writer()
+
+
+_EAN_LEFT = [
+    "0001101",
+    "0011001",
+    "0010011",
+    "0111101",
+    "0100011",
+    "0110001",
+    "0101111",
+    "0111011",
+    "0110111",
+    "0001011",
+]
+_EAN_PARITY = [
+    "LLLLLL",
+    "LLGLGG",
+    "LLGGLG",
+    "LLGGGL",
+    "LGLLGG",
+    "LGGLLG",
+    "LGGGLL",
+    "LGLGLG",
+    "LGLGGL",
+    "LGGLGL",
+]
+
+
+def ean13_photo(code, *, module=3, angle=0):
+    """13桁の JAN を印刷した白い紙の人工画像。module は最も細い線の幅（ピクセル）。"""
+
+    def right(digit):
+        return _EAN_LEFT[int(digit)].translate(str.maketrans("01", "10"))
+
+    left = "".join(
+        _EAN_LEFT[int(digit)] if side == "L" else right(digit)[::-1]
+        for digit, side in zip(code[1:7], _EAN_PARITY[int(code[0])], strict=True)
+    )
+    quiet = "0" * 12
+    bits = f"{quiet}101{left}01010{''.join(map(right, code[7:]))}101{quiet}"
+    row = np.repeat(np.array([0 if bit == "1" else 255 for bit in bits], np.uint8), module)
+    label = np.tile(row, (50 * module, 1))
+    height, width = label.shape
+    side = int(1.3 * width)
+    turn = cv2.getRotationMatrix2D((width / 2, height / 2), angle, 1)
+    turn[:, 2] += [(side - width) / 2, (side - height) / 2]
+    return cv2.warpAffine(label, turn, (side, side), borderValue=255)
+
+
+def jpeg(image):
+    return cv2.imencode(".jpg", image)[1].tobytes()

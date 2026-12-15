@@ -9,7 +9,13 @@ import pytest
 from support import csrf_token, exchange
 
 from poop_detector.gui import routes
-from poop_detector.gui.asgi import PUBLIC_PATHS, SECURITY_HEADERS, is_public
+from poop_detector.gui.asgi import (
+    FORM_LIMITS,
+    MAX_FORM_BYTES,
+    PUBLIC_PATHS,
+    SECURITY_HEADERS,
+    is_public,
+)
 from poop_detector.gui.routes import GET_ROUTES, POST_ROUTES
 
 FORM = {"Content-Type": "application/x-www-form-urlencoded"}
@@ -62,7 +68,8 @@ def test_every_post_route_requires_cookie_csrf_and_host(gui, path):
     assert exchange(server, "POST", path, urlencode({"csrf": "wrong"}), FORM)[0] == 403
     # 本文がない・大きすぎる要求は、ルートに渡さずに断る。
     assert exchange(server, "POST", path, "", FORM)[0] == 400
-    assert exchange(server, "POST", path, "x" * 20000, FORM)[0] == 400
+    too_large = str(FORM_LIMITS.get(path, MAX_FORM_BYTES) + 1)
+    assert exchange(server, "POST", path, "x", {**FORM, "Content-Length": too_large})[0] == 400
 
 
 @pytest.mark.parametrize(
