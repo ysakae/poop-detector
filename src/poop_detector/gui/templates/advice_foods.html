@@ -38,8 +38,8 @@
 <section class="settings-section">
 <h3>登録済みのフード</h3>
 {% if foods %}
-<table class="weight-table"><thead><tr><th>名前</th><th>カロリー</th><th>出典</th><th>操作</th></tr></thead>
-<tbody>{% for food in foods %}<tr><td>{{ food.name }}{% for item in food.barcodes %}<br><small>{{ item }}</small>{% endfor %}</td><td>{{ food.kcal }} kcal/100g</td><td>{% if food.source_url %}<a href="{{ food.source_url }}" rel="noopener noreferrer" target="_blank">{{ food.source_url }}</a>{% endif %}</td>
+<table class="food-table"><thead><tr><th>名前</th><th>カロリー</th><th>出典</th><th>操作</th></tr></thead>
+<tbody>{% for food in foods %}<tr><td>{{ food.name }}{% for item in food.barcodes %}<br><small>{{ item }}</small>{% endfor %}</td><td>{{ food.kcal }} kcal/100g</td><td>{% if food.source_url %}<a href="{{ food.source_url }}" title="{{ food.source_url }}" rel="noopener noreferrer" target="_blank">{{ food.source_host }}</a>{% endif %}</td>
 <td><form method="post" action="/advice/foods/stop" class="toolbar">{{ csrf_field(token) }}<input type="hidden" name="food_id" value="{{ food.id }}"><button class="secondary">使わない</button></form></td></tr>{% endfor %}</tbody></table>
 {% else %}{{ empty_state("フードはまだ登録されていません", "下の欄から、フードの名前とカロリーを登録できます。") }}{% endif %}
 </section>
