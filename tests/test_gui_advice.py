@@ -48,6 +48,17 @@ def test_food_lookup_draft_then_confirm(gui, judge_ready):
     assert active_foods(store.database) == []
 
 
+def test_food_table_shows_source_host_only(gui):
+    server, _, _ = gui
+    url = "https://www.example.com/ja/" + "%E7%B7%8F" * 30 + "?a=1"
+    fields = {"name": "長い名前のフード", "kcal": "388.4", "source_url": url}
+    assert submit(server, PAGE, fields, page=PAGE)[0] == 303
+    html = request(server, "GET", PAGE)[1].decode()
+    assert f'href="{url}"' in html
+    assert ">www.example.com</a>" in html
+    assert f">{url}</a>" not in html
+
+
 def test_food_manual_entry_errors_keep_input(gui):
     server, _, _ = gui
     status, body = submit(server, PAGE, {"name": "手入力フード", "kcal": "900"}, page=PAGE)

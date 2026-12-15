@@ -3,7 +3,7 @@
 import base64
 import json
 from typing import TYPE_CHECKING
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
 
 from ..config import Config
@@ -88,11 +88,14 @@ def _safe_url(url: str) -> str:
 
 
 def _food(food: Food) -> dict[str, object]:
+    source_url = _safe_url(food.source_url)
     return {
         "id": food.id,
         "name": food.name,
         "kcal": format_kcal(food.kcal_dk),
-        "source_url": _safe_url(food.source_url),
+        "source_url": source_url,
+        # 商品ページの URL は長いので、表にはドメインだけを出す。
+        "source_host": urlsplit(source_url).hostname or "",
         "barcodes": food.barcodes,
     }
 
