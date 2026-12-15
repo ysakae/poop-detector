@@ -159,10 +159,10 @@ class AdviceWorker:
             fail_job(self.database, job, "unsupported", self.clock())
             return
         with self.database.connect() as db:
-            name = str(
-                db.execute("SELECT name FROM food_lookups WHERE id=?", (job.id,)).fetchone()[0]
-            )
-        prompt = lookup_prompt(name)
+            row = db.execute(
+                "SELECT name, barcode FROM food_lookups WHERE id=?", (job.id,)
+            ).fetchone()
+        prompt = lookup_prompt(row["name"], row["barcode"])
         web = cast(WebLookup, choice[0])
         result, cause = self._call(
             "food_lookup",

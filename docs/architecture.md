@@ -25,7 +25,7 @@ GUI は `poop-detector gui` で単独起動できます。`poop-detector run --g
 - `events.sqlite3` — 次の台帳が同じファイルにテーブルを持ちます。
   - `records.events.Store`：検知イベントと排泄の記録。画面は確定記録を期間（`records_between`）や件数（`latest_records`・`last_record`）で絞って読む。記録ページでは一覧と集計でそれぞれ必要な期間を取得する。絞り込みは索引 `events_records_by_start`（版32）の式 `Store.RECORD_START` と同じ式で比べる。記録の詳細・検知の画像（確認待ちのサムネイル）・ラベルの保存は、1件を `Store.get` で主キーから読み、全件（`list`）を読んで探さない
   - `features.sleep_store.SleepStore`：睡眠の記録（`sleep_minutes`・`sleep_detection_hours`）
-  - `records.foods`・`records.advice`・`records.profile`：ごはんの量の目安と相談の台帳（`foods`：フードのカロリー、`food_lookups`：カロリー探しの依頼、`advice_threads`・`advice_messages`：家族で共有する相談の会話、`pet_profile`：犬種・体格・成犬時の予想体重・去勢の有無・主に食べているフード）。どれも秘密ではないので `SECRET_TABLES` には入れず、バックアップに含める
+  - `records.foods`・`records.advice`・`records.profile`：ごはんの量の目安と相談の台帳（`foods`：フードのカロリー、`food_barcodes`：フードのバーコード、`food_lookups`：カロリー探しの依頼、`advice_threads`・`advice_messages`：家族で共有する相談の会話、`pet_profile`：犬種・体格・成犬時の予想体重・去勢の有無・主に食べているフード）。どれも秘密ではないので `SECRET_TABLES` には入れず、バックアップに含める
   - `records.sheet_wear.SheetWearLog`：シートの汚れの積み重なり（`sheet_wear`）。数え直しはシート交換のお世話の記録から。回数は `events` の確定記録（トレーの外を除く）と未判定の差分検知の候補から数える
   - `records.floor_objects.FloorObjects`：床の候補と人のラベル（`floor_objects`）。判定器の結果（`judge_status`・`judge_label`・`judge_reason`。版38）も同じ行に持つ。枠を描いた画像は `floor-objects/` に置き、バックアップの `ALLOWED` に入れる
   - `features.daily_trends.TrendNotices`：いつもと違う日が続いたことを知らせた（日, 指標）（`trend_notices`）
@@ -194,6 +194,8 @@ OpenCV のネットはスレッド間で共有しないので、`ClipScreener` �
 
 - 実績のカロリーは、給餌の記録の銘柄がフードの登録名と完全に一致したときだけ計算します（`records.foods.kcal_by_name`）。一致しない銘柄は相談の画面に `unmatched_feedings` で件数とともに出し、選んだフードの名前に `rename_feedings` でまとめて直せます（削除した記録は書き換えない）。
 - 体重の画面のグラフと表は、選んだ期間（`weight_routes.PERIODS`。30日・90日・1年・すべて、既定は90日）の測定だけを出します。期間は今日と最後の測定の早いほうからさかのぼるので、しばらく測っていなくても空になりません（`shown_since`）。最新の体重と前回比、訂正する測定は全期間から求めます。1年分の毎日の棒と全測定を並べると画面が300KB を超えたためです。グラフは、期間の最初の測定から昨日までの日ごとの摂取カロリー（主食とおやつ）を同じ横軸の下の段に出します（`gui/weight_chart.py`）。目安は期間の前の測定も使って求めます。目安の線は `feeding_advice.daily_targets` が、その日の体重（`weight_on` が前後の測定から直線で補う）と月齢で求めます。
+- フードのバーコード（JAN）は `records/barcodes.py` が `food_barcodes`（版50）で管理します。容量違いの袋は番号が違うので、1つのフードに複数の番号を結び付けます。写真は `static/barcode.js` が縮めて `/advice/foods/barcode/read` に送り、`gui/barcode_image.py` が OpenCV で読みます（iPhone の Safari に `BarcodeDetector` がないため、サーバーで読む）。写真は保存しません。OpenCV は線の太さと傾きで取りこぼし、小さくぼけた写真では別の番号に誤読することもあるので、大きさと角度を変えて試し、2回同じ番号が読めたときだけ採用します。フォームの大きさの上限は、このルートだけ `asgi.FORM_LIMITS` で広げています。
+- バーコードでのカロリー探しは、`food_lookups` の `name` を空にして `barcode` に番号を入れます。見つかった商品名が、登録名の下書きになります。
 - 質問とカロリー探しの依頼は、`advice_messages`・`food_lookups` に `queued` の行を入れるだけで、すぐ応答します。仕事の取り出しと書き戻しは `features/advice/jobs.py` が受け持ちます。取り出しは `BEGIN IMMEDIATE` の中で行い、同じ仕事を2つの処理が取りません。`running` のまま `STALE_SECONDS` を過ぎた仕事は取り残しとして `failed`（`timeout`）にします。
 - 作業スレッド（`gui/advice_worker.py` の `advice_worker`）は GUI の稼働中だけ動き、`features/advice/worker.py` の `AdviceWorker.poll_once` が1件ずつ処理します。相談の判定器は設定（`review.provider`・`review.model`）から作ります。カロリー探しは、主の判定器、`review.fallback` の順にウェブ検索に対応するもの（`supports_lookup`）を選びます（`configured_lookup_judge`。予備には主のモデル名を渡さず、`review.fallback` で選んだモデルか既定を使います）。フードの画面も同じ選び方で、探す欄を出すかを決めます。呼び出しは `judge_runs` に用途 `advice`・`food_lookup` で記録します。回答の本文と指示文はログに出しません。
 - 1時間あたりの回数は `HOURLY_LIMIT` で抑えます。動画の自動判定の上限（`review.max_per_hour`）が数えるのは用途 `review`・`benchmark` だけで（`JudgeRunLog.count_since` の `purposes`）、相談やカロリー探しの呼び出しは動画の判定の枠を使いません。
@@ -246,7 +248,7 @@ Starlette（ASGI）のアプリを uvicorn で動かすサーバーで、HTML �
 | `gui/exchange.py` | ルートに渡す要求ごとの `Exchange`。`respond`・`redirect`・`stream` で応答を決める |
 | `gui/routes.py` | URL ごとの処理。`@get`・`@post` で `GET_ROUTES`・`POST_ROUTES` に登録する |
 | `gui/pages.py`・`gui/clip_pages.py`・`gui/activity_page.py`・`gui/sleep_page.py` | 画面に出す値を整え、テンプレートに渡す（ホーム、記録と記録の詳細、動画、行動マップ、睡眠の草）。動画の一覧は `CLIPS_PER_PAGE` 本ずつのページに分け、`clip_view` が絞り込み（`CLIP_FILTERS` の SQL の条件式）・ページ・選んだ動画から、そのページの行と絞り込みごとの本数だけを SQL で読む（`ClipStore.listing_*`）。更新確認（`/page-status?clips=1`）も同じ範囲で版を求めるので、見ていないページの変化では読み直さない。選んだ動画から確定する記録の候補（`ClipLabels.record_candidates`）は、`Store.events_near` が動画の前後30秒と重なりうる行だけを SQL で読む |
-| `gui/advice_routes.py`・`gui/advice_page.py`・`gui/advice_worker.py` | ごはんの目安と相談（`/advice`・`/advice/foods`）。ルートは、プロフィールの保存・フードの登録と停止・相談の質問・再質問・削除・状態の問い合わせを受け付ける。`advice_page.py` が画面の値（目安・実績・会話）とホームの「今日の目安」（`today_grams`）を整え、`advice_worker.py` が GUI の稼働中に作業スレッドを動かす |
+| `gui/advice_routes.py`・`gui/advice_page.py`・`gui/advice_worker.py` | ごはんの目安と相談（`/advice`・`/advice/foods`）。ルートは、プロフィールの保存・フードの登録と停止・バーコードの読み取りと結び付け・相談の質問・再質問・削除・状態の問い合わせを受け付ける。`advice_page.py` が画面の値（目安・実績・会話）とホームの「今日の目安」（`today_grams`）を整え、`advice_worker.py` が GUI の稼働中に作業スレッドを動かす |
 | `gui/markdown_text.py` | AI の回答の Markdown を、許したタグと https のリンクだけの HTML にする（`Markup` を作る唯一の場所） |
 | `gui/trends_page.py`・`gui/trends_routes.py` | いつもとの違い（`/trends`）の表と、ホームの「昨日はいつもと違いました」 |
 | `gui/presence_routes.py` | 不在の記録（`/presence`）とラベル、家族の「外出中」の切り替え（`/away`。ホームにも出す） |

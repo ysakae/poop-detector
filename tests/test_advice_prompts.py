@@ -183,6 +183,14 @@ def test_lookup_prompt_mentions_name_and_schema_fields() -> None:
     assert ANSWER_SCHEMA["required"] == ["answer"]
 
 
+def test_lookup_prompt_searches_by_barcode() -> None:
+    text = lookup_prompt("", "4901234567894")
+    assert "4901234567894" in text
+    assert "product_name" in text
+    assert "<商品名>" not in text
+    assert "JAN" not in lookup_prompt("ロイヤルカナン")
+
+
 def test_parse_lookup_drops_out_of_range_kcal_and_non_https_url() -> None:
     result = parse_lookup(
         {

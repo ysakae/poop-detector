@@ -3,11 +3,43 @@
 {% block content %}
 <h2>フード</h2>
 {% if error %}<p class="message message-error" role="alert">{{ error }}</p>{% endif %}
+<section class="settings-section" id="barcode">
+<h3>バーコードで登録</h3>
+<p class="note">袋のバーコードから、登録済みのフードか新しいフードかを調べます。</p>
+<div class="settings-field" data-barcode data-csrf="{{ token }}" hidden>
+<label>バーコードの写真<input type="file" accept="image/*" capture="environment"></label>
+<p class="note" role="status"></p>
+</div>
+<form method="get" action="/advice/foods" class="settings-form">
+<div class="settings-field"><label>バーコードの番号<input name="barcode" inputmode="numeric" maxlength="20" autocomplete="off" required value="{{ barcode }}"></label></div>
+<p class="toolbar"><button>番号で調べる</button></p>
+</form>
+{% if owner %}
+<p class="message" role="status">バーコード {{ code }} は「{{ owner.name }}」として登録済みです（{{ owner.kcal }} kcal/100g）。</p>
+<form method="post" action="/advice/foods/barcode/unlink" class="toolbar">{{ csrf_field(token) }}<input type="hidden" name="barcode" value="{{ code }}"><button class="secondary">このバーコードを外す</button></form>
+{% elif code %}
+<p class="message" role="status">バーコード {{ code }} はまだ登録されていません。登録のしかたを選んでください。</p>
+{% if not lookup_problem %}
+<form method="post" action="/advice/foods/lookup" class="settings-form">{{ csrf_field(token) }}<input type="hidden" name="barcode" value="{{ code }}">
+<p class="note">初めてのフードなら、AI がウェブで商品名とカロリーを探し、下書きを作ります。</p>
+<p class="toolbar"><button>商品を探す</button><a href="#manual-food">手で入力する</a></p>
+</form>
+{% else %}
+<p class="toolbar"><a href="#manual-food">手で入力する</a></p>
+{% endif %}
+{% if foods %}
+<form method="post" action="/advice/foods/barcode/link" class="settings-form">{{ csrf_field(token) }}<input type="hidden" name="barcode" value="{{ code }}">
+<div class="settings-field"><label>登録済みのフード（容量違いなど）<select name="food_id" required><option value="">選んでください</option>{% for food in foods %}<option value="{{ food.id }}">{{ food.name }}</option>{% endfor %}</select></label></div>
+<p class="toolbar"><button class="secondary">このフードにバーコードを追加</button></p>
+</form>
+{% endif %}
+{% endif %}
+</section>
 <section class="settings-section">
 <h3>登録済みのフード</h3>
 {% if foods %}
 <table class="weight-table"><thead><tr><th>名前</th><th>カロリー</th><th>出典</th><th>操作</th></tr></thead>
-<tbody>{% for food in foods %}<tr><td>{{ food.name }}</td><td>{{ food.kcal }} kcal/100g</td><td>{% if food.source_url %}<a href="{{ food.source_url }}" rel="noopener noreferrer" target="_blank">{{ food.source_url }}</a>{% endif %}</td>
+<tbody>{% for food in foods %}<tr><td>{{ food.name }}{% for item in food.barcodes %}<br><small>{{ item }}</small>{% endfor %}</td><td>{{ food.kcal }} kcal/100g</td><td>{% if food.source_url %}<a href="{{ food.source_url }}" rel="noopener noreferrer" target="_blank">{{ food.source_url }}</a>{% endif %}</td>
 <td><form method="post" action="/advice/foods/stop" class="toolbar">{{ csrf_field(token) }}<input type="hidden" name="food_id" value="{{ food.id }}"><button class="secondary">使わない</button></form></td></tr>{% endfor %}</tbody></table>
 {% else %}{{ empty_state("フードはまだ登録されていません", "下の欄から、フードの名前とカロリーを登録できます。") }}{% endif %}
 </section>
@@ -25,24 +57,29 @@
 {% endif %}
 {% for lookup in lookups %}
 <div class="settings-field">
-<p><strong>{{ lookup.name }}</strong> {{ lookup.status_text }}{% if lookup.failure %}：{{ lookup.failure }}{% endif %}</p>
+<p><strong>{{ lookup.title }}</strong> {{ lookup.status_text }}{% if lookup.failure %}：{{ lookup.failure }}{% endif %}</p>
 {% if lookup.done %}
-<p class="note">{{ lookup.product_name }}{% if lookup.maker %}（{{ lookup.maker }}）{% endif %}　{{ lookup.kcal }} kcal/100g</p>
+{% if lookup.product_name or lookup.kcal %}<p class="note">{{ lookup.product_name }}{% if lookup.maker %}（{{ lookup.maker }}）{% endif %}{% if lookup.kcal %}　{{ lookup.kcal }} kcal/100g{% endif %}</p>{% endif %}
 {% if lookup.source_url %}<p class="note">出典：<a href="{{ lookup.source_url }}" rel="noopener noreferrer" target="_blank">{{ lookup.source_url }}</a></p>{% endif %}
 {% if lookup.note %}<p class="note">{{ lookup.note }}</p>{% endif %}
+{% if lookup.draft %}
 <form method="post" action="/advice/foods" class="settings-form">{{ csrf_field(token) }}
+{% if lookup.barcode %}<input type="hidden" name="barcode" value="{{ lookup.barcode }}">{% endif %}
 <div class="settings-field"><label>名前<input name="name" maxlength="80" value="{{ lookup.name }}" required></label></div>
 <div class="settings-field"><label>カロリー（kcal/100g）<input name="kcal" inputmode="decimal" value="{{ lookup.kcal }}" required></label></div>
 <div class="settings-field"><label>出典のURL<input name="source_url" maxlength="500" value="{{ lookup.source_url }}"></label></div>
 <p class="toolbar"><button>この値で登録</button></p>
 </form>
 {% endif %}
+{% endif %}
 </div>
 {% endfor %}
 </section>
-<section class="settings-section">
+<section class="settings-section" id="manual-food">
 <h3>手で入力する</h3>
+{% if code and not owner %}<p class="note">バーコード {{ code }} も一緒に登録します。</p>{% endif %}
 <form method="post" action="/advice/foods" class="settings-form">{{ csrf_field(token) }}
+{% if code and not owner %}<input type="hidden" name="barcode" value="{{ code }}">{% endif %}
 {% if values.get("food_id") %}<input type="hidden" name="food_id" value="{{ values.food_id }}">{% endif %}
 <div class="settings-field"><label>名前<input name="name" maxlength="80" value="{{ values.get('name', '') }}" required></label></div>
 <div class="settings-field"><label>カロリー（kcal/100g）<input name="kcal" inputmode="decimal" value="{{ values.get('kcal', '') }}" required></label></div>
@@ -50,4 +87,5 @@
 <p class="toolbar"><button>登録</button></p>
 </form>
 </section>
+<script src="{{ asset('barcode.js') }}" defer></script>
 {% endblock %}

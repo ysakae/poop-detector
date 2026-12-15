@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from ..errors import InvalidInputError
 from ..timezones import local_now
+from .barcodes import attach, barcodes_by_food, parse_barcode
 from .care import feeding_history
 from .database import Database
 
@@ -27,11 +28,12 @@ class Food:
     name: str
     kcal_dk: int
     source_url: str
+    barcodes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class Lookup:
-    """AI へのカロリー探しの依頼と、その結果。"""
+    """AI へのカロリー探しの依頼と、その結果。バーコードでの依頼では name が空になる。"""
 
     id: str
     name: str
@@ -42,6 +44,7 @@ class Lookup:
     source_url: str
     note: str
     failure: str | None
+    barcode: str = ""
 
 
 def parse_kcal(value: str) -> int:
@@ -85,42 +88,59 @@ def save_food(
     source_url: str,
     user_id: str,
     food_id: str = "",
+    barcode: str = "",
     now: datetime | None = None,
 ) -> str:
+    """フードを登録するか、food_id のフードを書き換える。barcode があれば同時に結び付ける。"""
     name = name.strip()
     if not 1 <= len(name) <= MAX_NAME_LENGTH:
         raise InvalidInputError(f"フードの名前は1〜{MAX_NAME_LENGTH}文字で入力してください")
     if not 300 <= kcal_dk <= 7000:
         raise InvalidInputError(KCAL_ERROR)
     source_url = parse_source_url(source_url)
+    barcode = parse_barcode(barcode) if barcode else ""
     stamp = (now or local_now()).astimezone(UTC).isoformat()
     try:
         with database.connect() as db:
-            if food_id:
-                changed = db.execute(
-                    "UPDATE foods SET name=?, kcal_dk=?, source_url=? WHERE id=? AND active=1",
-                    (name, kcal_dk, source_url, food_id),
-                ).rowcount
-                if not changed:
-                    raise InvalidInputError("変更するフードが見つかりません")
-                return food_id
-            stopped = db.execute(
-                "SELECT id FROM foods WHERE name=? AND active=0", (name,)
-            ).fetchone()
-            if stopped is not None:
-                db.execute(
-                    "UPDATE foods SET kcal_dk=?, source_url=?, active=1 WHERE id=?",
-                    (kcal_dk, source_url, stopped["id"]),
-                )
-                return str(stopped["id"])
-            food_id = uuid4().hex
-            db.execute(
-                """INSERT INTO foods (id, name, kcal_dk, source_url, created_by, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)""",
-                (food_id, name, kcal_dk, source_url, user_id, stamp),
-            )
+            food_id = _write_food(db, name, kcal_dk, source_url, user_id, food_id, stamp)
+            if barcode:
+                attach(db, barcode, food_id)
     except sqlite3.IntegrityError:
         raise InvalidInputError("同じ名前のフードがすでにあります") from None
+    return food_id
+
+
+def _write_food(
+    db: sqlite3.Connection,
+    name: str,
+    kcal_dk: int,
+    source_url: str,
+    user_id: str,
+    food_id: str,
+    stamp: str,
+) -> str:
+    """台帳に書いて ID を返す。使うのをやめた同じ名前のフードがあれば、それを使い直す。"""
+    if food_id:
+        changed = db.execute(
+            "UPDATE foods SET name=?, kcal_dk=?, source_url=? WHERE id=? AND active=1",
+            (name, kcal_dk, source_url, food_id),
+        ).rowcount
+        if not changed:
+            raise InvalidInputError("変更するフードが見つかりません")
+        return food_id
+    stopped = db.execute("SELECT id FROM foods WHERE name=? AND active=0", (name,)).fetchone()
+    if stopped is not None:
+        db.execute(
+            "UPDATE foods SET kcal_dk=?, source_url=?, active=1 WHERE id=?",
+            (kcal_dk, source_url, stopped["id"]),
+        )
+        return str(stopped["id"])
+    food_id = uuid4().hex
+    db.execute(
+        """INSERT INTO foods (id, name, kcal_dk, source_url, created_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)""",
+        (food_id, name, kcal_dk, source_url, user_id, stamp),
+    )
     return food_id
 
 
@@ -136,7 +156,11 @@ def active_foods(database: Database) -> list[Food]:
         rows = db.execute(
             "SELECT id, name, kcal_dk, source_url FROM foods WHERE active=1 ORDER BY name"
         ).fetchall()
-    return [Food(row["id"], row["name"], row["kcal_dk"], row["source_url"]) for row in rows]
+        codes = barcodes_by_food(db)
+    return [
+        Food(row["id"], row["name"], row["kcal_dk"], row["source_url"], codes.get(row["id"], ()))
+        for row in rows
+    ]
 
 
 def kcal_by_name(database: Database) -> dict[str, int]:
@@ -152,25 +176,37 @@ def profile_kcal(database: Database, food_id: str | None) -> int | None:
     return None if row is None else int(row["kcal_dk"])
 
 
-def request_lookup(database: Database, name: str, user_id: str, now: datetime | None = None) -> str:
-    """カロリー探しを依頼する。同じ名前の待ち・実行中があれば、その ID を返す。"""
-    name = name.strip()
-    if not 1 <= len(name) <= MAX_NAME_LENGTH:
+def request_lookup(
+    database: Database,
+    name: str,
+    user_id: str,
+    now: datetime | None = None,
+    *,
+    barcode: str = "",
+) -> str:
+    """名前かバーコードでカロリー探しを依頼する。同じ依頼の待ち・実行中があれば、その ID を返す。
+
+    バーコードがあれば、商品は番号で探すので名前は使わない。
+    """
+    barcode = parse_barcode(barcode) if barcode else ""
+    name = "" if barcode else name.strip()
+    if not barcode and not 1 <= len(name) <= MAX_NAME_LENGTH:
         raise InvalidInputError(f"フードの名前は1〜{MAX_NAME_LENGTH}文字で入力してください")
     stamp = (now or local_now()).astimezone(UTC).isoformat()
     with database.connect() as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute(
-            "SELECT id FROM food_lookups WHERE name=? AND status IN ('queued', 'running')",
-            (name,),
+            """SELECT id FROM food_lookups
+            WHERE name=? AND barcode=? AND status IN ('queued', 'running')""",
+            (name, barcode),
         ).fetchone()
         if row is not None:
             return str(row["id"])
         lookup_id = uuid4().hex
         db.execute(
-            """INSERT INTO food_lookups (id, name, status, requested_by, requested_at)
-            VALUES (?, ?, 'queued', ?, ?)""",
-            (lookup_id, name, user_id, stamp),
+            """INSERT INTO food_lookups (id, name, barcode, status, requested_by, requested_at)
+            VALUES (?, ?, ?, 'queued', ?, ?)""",
+            (lookup_id, name, barcode, user_id, stamp),
         )
     return lookup_id
 
@@ -191,6 +227,7 @@ def recent_lookups(database: Database, limit: int = 10) -> list[Lookup]:
             row["source_url"] or "",
             row["note"] or "",
             row["failure"],
+            row["barcode"],
         )
         for row in rows
     ]
