@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-15
+
 ### 追加
 
 - フードの画面で、袋のバーコード（JAN）の写真か番号からフードを登録できるようにした。未登録の番号は、AI に商品名とカロリーを探させて下書きにするか、手で入力するか、登録済みのフードに追加する（容量違いの袋など）。写真はサーバーの OpenCV で読み、保存も外部への送信もしない。AI に探させるときだけ、番号を判定器の提供元に送る（#422）
@@ -363,7 +365,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.14.4...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.15.0...HEAD
+[1.15.0]: https://github.com/ysakae/poop-detector/compare/v1.14.4...v1.15.0
 [1.14.4]: https://github.com/ysakae/poop-detector/compare/v1.14.3...v1.14.4
 [1.14.3]: https://github.com/ysakae/poop-detector/compare/v1.14.2...v1.14.3
 [1.14.2]: https://github.com/ysakae/poop-detector/compare/v1.14.1...v1.14.2
