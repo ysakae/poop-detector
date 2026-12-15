@@ -36,7 +36,7 @@ from ..records.foods import (
     unmatched_feedings,
     unregistered_names,
 )
-from ..records.profile import PetProfile, save_profile
+from ..records.profile import DEFAULT_SWITCH_DAYS, PetProfile, save_profile
 from ..records.weights import parse_grams
 from ..timezones import local_today
 from . import advice_worker
@@ -48,6 +48,7 @@ from .advice_page import (
     intake_view,
     message_rows,
     snapshot,
+    switch_view,
     thread_rows,
 )
 from .barcode_image import PHOTO_ERROR, read_barcode
@@ -300,6 +301,9 @@ def _profile_values(profile: PetProfile) -> dict[str, str]:
         "adult_grams": "" if profile.adult_grams is None else str(profile.adult_grams),
         "neutered": neutered,
         "food_id": profile.food_id or "",
+        "switch_food_id": profile.switch.food_id if profile.switch else "",
+        "switch_start": (profile.switch.start if profile.switch else local_today()).isoformat(),
+        "switch_days": str(profile.switch.days if profile.switch else DEFAULT_SWITCH_DAYS),
     }
 
 
@@ -318,7 +322,9 @@ def _render_advice(
     foods = active_foods(database)
     selected = next((food for food in foods if food.id == current.profile.food_id), None)
     food_text = (
-        "" if selected is None else f"{selected.name} {format_kcal(selected.kcal_dk)} kcal/100g"
+        ""
+        if selected is None or current.mix is not None
+        else f"{selected.name} {format_kcal(selected.kcal_dk)} kcal/100g"
     )
     intake, average, today_intake = intake_view(database, today)
     page = render_template(
@@ -326,13 +332,14 @@ def _render_advice(
         title=handler.app.title,
         token=handler.csrf,
         guide=guide_view(current.advice.guide, food_text),
+        switch=switch_view(current, today),
         warnings=list(current.advice.warnings),
         missing=list(current.advice.missing),
         disclaimer=DISCLAIMER,
         intake=intake,
         unmatched=[{"name": name, "count": count} for name, count in unmatched_feedings(database)],
         notice=notice,
-        budget=budget_view(today_intake, current.advice.guide),
+        budget=budget_view(today_intake, current.advice.guide, current.mix),
         average=average,
         gain=gain_text(current.weights, today),
         threads=thread_rows(threads(database)),
@@ -418,7 +425,16 @@ def rename_feedings_route(handler: "Handler", form: Form) -> None:
 def save_profile_route(handler: "Handler", form: Form) -> None:
     values = {
         name: form.fields.get(name, "").strip()
-        for name in ("breed", "size_class", "adult_grams", "neutered", "food_id")
+        for name in (
+            "breed",
+            "size_class",
+            "adult_grams",
+            "neutered",
+            "food_id",
+            "switch_food_id",
+            "switch_start",
+            "switch_days",
+        )
     }
     breed = find_breed(values["breed"])
     if breed is not None and not values["size_class"] and not values["adult_grams"]:
@@ -435,6 +451,9 @@ def save_profile_route(handler: "Handler", form: Form) -> None:
             adult_grams=parse_grams(values["adult_grams"], "g") if values["adult_grams"] else None,
             neutered=values["neutered"],
             food_id=values["food_id"],
+            switch_food_id=values["switch_food_id"],
+            switch_start=values["switch_start"],
+            switch_days=values["switch_days"],
         )
     except InvalidInputError as error:
         _render_advice(handler, error=str(error), status=400, profile_fields=values)

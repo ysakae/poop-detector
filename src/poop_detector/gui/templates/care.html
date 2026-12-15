@@ -57,8 +57,15 @@
 <div class="settings-field"><label>フードの銘柄（任意）<input id="feeding-food" name="food" value="{{ submitted.get('food', '') if retry else food }}" list="registered-feeding-foods" maxlength="120"></label></div>
 <datalist id="registered-feeding-foods">{% for item in registered_foods %}<option value="{{ item.name }}">{% endfor %}</datalist>
 <div class="settings-field"><label>給餌量（g・任意）<input id="feeding-grams" name="grams" value="{{ submitted.get('grams', '') if retry else grams }}" inputmode="decimal" maxlength="12"></label></div>
+{% set mix_value = submitted.get("mix_food", "") if retry else mix_food %}
+{% set mix_amount = submitted.get("mix_grams", "") if retry else mix_grams %}
+<details class="clip-more" id="feeding-mix"{% if mix or mix_value or mix_amount %} open{% endif %}><summary>別のフードを混ぜた</summary>
+{% if mix %}<p class="note">フードの切り替え中（{{ mix.day }}日目／{{ mix.days }}日）：今日は {{ mix.new_name }} を重さで {{ mix.percent }}% 混ぜます。{% if meal_mix %}1回の目安は {{ meal_mix }} です。{% if not suggested %}<a href="/care?suggest=1{% if selected_plan %}&amp;plan={{ selected_plan }}{% endif %}#feeding">今日の目安の量を入れる</a>{% endif %}{% endif %}</p>{% endif %}
+<div class="settings-field"><label>混ぜたフードの銘柄<input id="feeding-mix-food" name="mix_food" value="{{ mix_value }}" list="registered-feeding-foods" maxlength="120"></label></div>
+<div class="settings-field"><label>混ぜたフードの量（g）<input id="feeding-mix-grams" name="mix_grams" value="{{ mix_amount }}" inputmode="decimal" maxlength="12"></label><small>上の給餌量には、混ぜたフードの量を含めません。</small></div>
+</details>
 <div class="settings-field"><label>食べた分のカロリー（kcal・任意）<input name="energy_kcal" value="{{ submitted.get('energy_kcal', '') if retry else energy_kcal }}" inputmode="decimal" maxlength="12"></label><small>入力すると、銘柄と量から求めたカロリーの代わりに使います。</small></div>
-{% if not edit and not retry and (food or grams) %}<p class="note" id="feeding-default-note">直近の給餌記録から銘柄・量を入力済みです。変更して保存できます。</p>{% endif %}
+{% if not edit and not retry and (food or grams) %}<p class="note" id="feeding-default-note">{{ "今日の目安の銘柄・量" if suggested else "直近の給餌記録から銘柄・量" }}を入力済みです。変更して保存できます。</p>{% endif %}
 {% endif %}
 <div class="settings-field"><label>メモ（任意）<input name="note" maxlength="500" value="{{ submitted.get('note', '') if retry else (edit.note if edit else '') }}"></label></div>
 <p class="toolbar">

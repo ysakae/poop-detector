@@ -1068,3 +1068,28 @@ def test_v49_foods_and_lookups_survive_adding_barcodes(tmp_path):
             "",
         )
         assert db.execute("SELECT COUNT(*) FROM food_barcodes").fetchone()[0] == 0
+
+
+def test_v50_meals_and_profile_survive_adding_food_mix(tmp_path):
+    path = tmp_path / "mix.sqlite3"
+    with sqlite3.connect(path) as db:
+        for migration in MIGRATIONS[:50]:
+            migration(db)
+        db.execute("PRAGMA user_version = 50")
+        db.execute(
+            "INSERT INTO care_entries (id, at, kind, actor, note, food, amount_dg) "
+            "VALUES ('meal', '2026-12-15T00:00:00+00:00', 'feeding', '母', '', 'ふつう', 300)"
+        )
+        db.execute("INSERT INTO pet_profile (id, birth, food_id) VALUES (1, '2026-06-15', 'f')")
+    with Database(path).connect() as db:
+        assert schema_version(db) == LATEST_VERSION
+        assert tuple(
+            db.execute(
+                "SELECT food, amount_dg, mix_food, mix_amount_dg FROM care_entries"
+            ).fetchone()
+        ) == ("ふつう", 300, "", None)
+        assert tuple(
+            db.execute(
+                "SELECT birth, food_id, switch_food_id, switch_start, switch_days FROM pet_profile"
+            ).fetchone()
+        ) == ("2026-06-15", "f", None, None, None)

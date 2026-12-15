@@ -247,10 +247,15 @@ def unmatched_feedings(database: Database) -> list[tuple[str, int]]:
     registered = kcal_by_name(database)
     with database.connect() as db:
         rows = db.execute(
-            """SELECT food, COUNT(*) AS count FROM care_entries
-            WHERE kind='feeding' AND food != '' AND energy_dk IS NULL AND amount_dg IS NOT NULL
-            AND deleted_at IS NULL
-            GROUP BY food ORDER BY MAX(at) DESC, food"""
+            """SELECT food, COUNT(*) AS count FROM (
+                SELECT food, at FROM care_entries
+                WHERE kind='feeding' AND energy_dk IS NULL AND amount_dg IS NOT NULL
+                AND deleted_at IS NULL
+                UNION ALL
+                SELECT mix_food, at FROM care_entries
+                WHERE kind='feeding' AND energy_dk IS NULL AND mix_amount_dg IS NOT NULL
+                AND deleted_at IS NULL
+            ) WHERE food != '' GROUP BY food ORDER BY MAX(at) DESC, food"""
         ).fetchall()
     return [(row["food"], row["count"]) for row in rows if row["food"] not in registered]
 
@@ -258,7 +263,7 @@ def unmatched_feedings(database: Database) -> list[tuple[str, int]]:
 def rename_feedings(database: Database, name: str, food_id: str) -> int:
     """銘柄が name の給餌の記録を、使用中のフードの名前にまとめて直し、直した件数を返す。
 
-    削除した記録は書き換えない。
+    混ぜた2つ目のフードの銘柄も直す。削除した記録は書き換えない。
     """
     with database.connect() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -268,9 +273,10 @@ def rename_feedings(database: Database, name: str, food_id: str) -> int:
         if not name or name == row["name"]:
             raise InvalidInputError("直す銘柄の記録が見つかりません")
         changed = db.execute(
-            """UPDATE care_entries SET food=?
-            WHERE kind='feeding' AND food=? AND deleted_at IS NULL""",
-            (row["name"], name),
+            """UPDATE care_entries SET food=CASE WHEN food=:old THEN :new ELSE food END,
+            mix_food=CASE WHEN mix_food=:old THEN :new ELSE mix_food END
+            WHERE kind='feeding' AND (food=:old OR mix_food=:old) AND deleted_at IS NULL""",
+            {"old": name, "new": row["name"]},
         ).rowcount
     if not changed:
         raise InvalidInputError("直す銘柄の記録が見つかりません")

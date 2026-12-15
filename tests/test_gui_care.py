@@ -157,7 +157,8 @@ def test_care_deletion_hides_the_record_but_leaves_previous_history(gui, kind):
     assert latest_entries(database)[kind].id == previous
     if kind == "feeding":
         assert feeding_history(database) == ("前の銘柄", "20", ["前の銘柄"])
-        assert last_feeding(database) == ("前の銘柄", 200)
+        last = last_feeding(database)
+        assert (last.food, last.amount_dg) == ("前の銘柄", 200)
     fields = {"id": removed, "kind": kind, "at": "2024-03-01T10:00"}
     assert submit(server, "/care", fields, page=edit)[0] == 400
     assert submit(server, "/care/delete", {"id": removed}, page="/care")[0] == 303

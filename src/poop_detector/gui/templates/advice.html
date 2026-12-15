@@ -9,9 +9,11 @@
 {% if guide %}
 <p class="advice-headline">{{ guide.headline }}</p>
 <p class="advice-amount">{% if guide.grams is not none %}主食だけなら1日 <strong>{{ guide.grams }} g</strong>{{ guide.meal }}{% else %}1日 <strong>{{ guide.kcal }} kcal</strong>{% endif %}</p>
+{% if switch and switch.day %}<p>1日の内訳：<strong>{{ switch.day }}</strong>{% if switch.meal %}（1回 {{ switch.meal }}）{% endif %}</p>{% endif %}
 {% if guide.food %}<p class="note">フード：{{ guide.food }}</p>{% endif %}
 <p class="note">{{ guide.formula }}（{{ guide.kcal }} kcal/日）</p>
 {% endif %}
+{% if switch %}<p class="message" role="status">{{ switch.text }}{% if switch.meal %}<a href="/care?suggest=1#feeding">この割合で給餌を記録</a>{% endif %}</p>{% endif %}
 {% for text in missing %}<p class="message message-error" role="alert">{{ text }}{% if "生年月日" in text %}（<a href="/weight">体重の画面</a>で入れられます）{% endif %}</p>{% endfor %}
 {% for text in warnings %}<p class="message message-error" role="alert">{{ text }}</p>{% endfor %}
 {% if gain %}<p>体重の伸び：{{ gain }}</p>{% endif %}
@@ -22,7 +24,7 @@
 {% if budget.unknown %}<p class="note">カロリー不明の記録が{{ budget.unknown }}件あります。</p>{% endif %}
 {% if budget.over_limit %}<p class="message message-error" role="alert">おやつが1日の目安の10%を超えています。主食の残り量は表示していません。</p>{% endif %}
 {% if budget.adjusted is defined %}<p>主食の1日分の目安 {{ budget.adjusted }} g</p>{% endif %}
-{% if budget.remaining is defined %}<p><strong>残りの主食の目安 {{ budget.remaining }} g</strong></p>{% endif %}
+{% if budget.remaining is defined %}<p><strong>残りの主食の目安 {{ budget.remaining }} g</strong>{% if budget.remaining_mix is defined %}（{{ budget.remaining_mix }}）{% endif %}</p>{% endif %}
 <p><a href="/care?treat=1#feeding">おやつを記録</a></p>
 <h4>直近7日の実績</h4>
 <table class="weight-table"><thead><tr><th>日</th><th>量</th><th>カロリー</th></tr></thead>
@@ -61,6 +63,12 @@
 <div class="settings-field"><label>成犬時の予想体重（g）<input name="adult_grams" inputmode="numeric" value="{{ profile.adult_grams }}"></label></div>
 <div class="settings-field"><label>去勢・避妊<select name="neutered">{% for value, name in neutered_options %}<option value="{{ value }}"{% if profile.neutered == value %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label></div>
 <div class="settings-field"><label>いまのフード<select name="food_id"><option value="">未選択</option>{% for food in foods %}<option value="{{ food.id }}"{% if profile.food_id == food.id %} selected{% endif %}>{{ food.label }}</option>{% endfor %}</select></label><small><a href="/advice/foods">フードを登録する</a></small></div>
+<details class="clip-more"{% if profile.switch_food_id %} open{% endif %}><summary>別のフードに切り替える</summary>
+<p class="note">新しいフードの割合を、重さで25%・50%・75%の3段階で増やし、日数が過ぎたら100%にします。便がゆるいなどでゆっくり進めたいときは、日数を延ばしてください。</p>
+<div class="settings-field"><label>切り替え先のフード<select name="switch_food_id"><option value="">切り替えない</option>{% for food in foods %}<option value="{{ food.id }}"{% if profile.switch_food_id == food.id %} selected{% endif %}>{{ food.label }}</option>{% endfor %}</select></label></div>
+<div class="settings-field"><label>混ぜ始める日<input type="date" name="switch_start" value="{{ profile.switch_start }}"></label></div>
+<div class="settings-field"><label>混ぜる日数（3〜60日）<input name="switch_days" value="{{ profile.switch_days }}" inputmode="numeric" maxlength="2"></label></div>
+</details>
 <p class="toolbar"><button>保存</button></p>
 </form>
 </section>

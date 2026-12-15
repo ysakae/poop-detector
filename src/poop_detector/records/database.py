@@ -966,6 +966,18 @@ def migrate_to_v50(db: sqlite3.Connection) -> None:
     db.execute("ALTER TABLE food_lookups ADD COLUMN barcode TEXT NOT NULL DEFAULT ''")
 
 
+def migrate_to_v51(db: sqlite3.Connection) -> None:
+    """1回の給餌に混ぜた2つ目のフードと、フードの切り替えの予定の列を足す。"""
+    db.execute("ALTER TABLE care_entries ADD COLUMN mix_food TEXT NOT NULL DEFAULT ''")
+    db.execute("ALTER TABLE care_entries ADD COLUMN mix_amount_dg INTEGER CHECK(mix_amount_dg > 0)")
+    for column in (
+        "switch_food_id TEXT",
+        "switch_start TEXT",
+        "switch_days INTEGER CHECK(switch_days > 0)",
+    ):
+        db.execute(f"ALTER TABLE pet_profile ADD COLUMN {column}")
+
+
 # MIGRATIONS[i] は版 i から版 i+1 への移行。末尾に足していく。
 MIGRATIONS: Sequence[Callable[[sqlite3.Connection], None]] = (
     migrate_to_v1,
@@ -1018,6 +1030,7 @@ MIGRATIONS: Sequence[Callable[[sqlite3.Connection], None]] = (
     migrate_to_v48,
     migrate_to_v49,
     migrate_to_v50,
+    migrate_to_v51,
 )
 LATEST_VERSION = len(MIGRATIONS)
 

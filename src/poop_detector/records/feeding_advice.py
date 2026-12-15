@@ -237,6 +237,24 @@ def weekly_gain(rows: Sequence[Weight], today: date) -> float | None:
     return slope * 7
 
 
+def _entry_kcal(row: CareEntry, kcal_by_food: Mapping[str, int]) -> tuple[float, bool]:
+    """1件の給餌のカロリーのうち分かる分と、全部分かったか。混ぜたフードは足し合わせる。"""
+    if row.energy_dk is not None:
+        return row.energy_dk / 10, True
+    parts = [(row.food, row.amount_dg)]
+    if row.mix_food:
+        parts.append((row.mix_food, row.mix_amount_dg))
+    kcal = 0.0
+    known = True
+    for food, amount in parts:
+        rate = kcal_by_food.get(food)
+        if amount is None or rate is None:
+            known = False
+        else:
+            kcal += amount * rate / 10_000
+    return kcal, known
+
+
 def intake_summary(
     entries: Sequence[CareEntry],
     kcal_by_food: Mapping[str, int],
@@ -252,15 +270,10 @@ def intake_summary(
         grams = main_kcal = treat_kcal = 0.0
         unknown = 0
         for row in by_day[day]:
-            grams += (row.amount_dg or 0) / 10
-            rate = kcal_by_food.get(row.food)
-            if row.energy_dk is not None:
-                kcal = row.energy_dk / 10
-            elif row.amount_dg is not None and rate is not None:
-                kcal = row.amount_dg * rate / 10_000
-            else:
+            grams += (row.total_dg or 0) / 10
+            kcal, known = _entry_kcal(row, kcal_by_food)
+            if not known:
                 unknown += 1
-                continue
             if row.is_treat:
                 treat_kcal += kcal
             else:
