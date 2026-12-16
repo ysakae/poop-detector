@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-16
+
 ### 追加
 
 - GUI からの更新で、切り替えの前に独自の確認を実行できるようにした。更新ディレクトリに `update-check` という実行ファイルを置くと、0 以外で終わったときに更新を見送り、現行版で稼働を続ける（#430）
@@ -380,7 +382,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.16.0...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.17.0...HEAD
+[1.17.0]: https://github.com/ysakae/poop-detector/compare/v1.16.0...v1.17.0
 [1.16.0]: https://github.com/ysakae/poop-detector/compare/v1.15.0...v1.16.0
 [1.15.0]: https://github.com/ysakae/poop-detector/compare/v1.14.4...v1.15.0
 [1.14.4]: https://github.com/ysakae/poop-detector/compare/v1.14.3...v1.14.4
