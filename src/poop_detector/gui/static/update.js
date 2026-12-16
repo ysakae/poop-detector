@@ -21,6 +21,8 @@
     }
   }
 
+  const rejected = "事前の確認で更新を見送りました。現在の版で稼働しています。理由をログで確認し、対応してから再試行してください。";
+
   async function check() {
     const response = await fetch("/manage/update/status", {
       cache: "no-store",
@@ -47,6 +49,11 @@
           message.textContent = "更新に失敗しました。現在の版で稼働しています。ログを確認してから再試行してください。";
           return;
         }
+        if (newer.phase === "rejected") {
+          showStatus(newer);
+          message.textContent = rejected;
+          return;
+        }
         if (newer.phase === "preparing") {
           message.textContent = `${target} の配布物を取得し、別の環境で起動を確認しています。`;
         }
@@ -61,6 +68,8 @@
     showStatus(value);
     if (value.phase === "preparing" || value.phase === "restarting") {
       waitForUpdate(value.target, value.generation);
+    } else if (value.phase === "rejected") {
+      message.textContent = rejected;
     } else if (value.phase === "failed") {
       message.textContent = "前回の更新に失敗しました。起動ログを確認してから再試行してください。";
     }

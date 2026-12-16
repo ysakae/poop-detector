@@ -20,6 +20,8 @@ PYPI_INDEX = "https://pypi.org/simple"
 CHECK_INTERVAL = 300
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 INSTALL_TIMEOUT = 180
+CHECK_TIMEOUT = 60
+MAX_CHECK_MESSAGE = 500
 
 
 @lru_cache(maxsize=1)
@@ -71,6 +73,10 @@ def is_newer(candidate: str | None, current: str) -> bool:
     return candidate is not None and Version(candidate) > Version(current)
 
 
+class UpdateRejectedError(Exception):
+    """運用側の確認（update-check）が、更新先への切り替えを断った。"""
+
+
 class Upgrade:
     """現行の環境とデータを保持したまま、更新先を用意する。"""
 
@@ -84,6 +90,10 @@ class Upgrade:
     @property
     def marker(self) -> Path:
         return self.directory / "active"
+
+    @property
+    def check(self) -> Path:
+        return self.directory / "update-check"
 
     def active_python(self) -> Path | None:
         try:
@@ -153,10 +163,32 @@ class Upgrade:
                 )
             if result.stdout.decode().strip() != target:
                 raise ValueError("更新先の CLI バージョンが一致しません")
-        except (OSError, ValueError, subprocess.SubprocessError):
+            self._run_check(python, target, env)
+        except (OSError, ValueError, subprocess.SubprocessError, UpdateRejectedError):
             shutil.rmtree(environment, ignore_errors=True)
             raise
         return python
+
+    def _run_check(self, python: Path, target: str, env: dict[str, str]) -> None:
+        """更新ディレクトリに update-check があれば実行し、0 以外で終われば切り替えない。
+
+        起動引数にすると、それを知らない古い版で起動できなくなるので、ファイルの有無で決める。
+        """
+        # リンク切れは「確認なし」とみなさず、実行の失敗として更新を止める。
+        if not os.path.lexists(self.check):
+            return
+        # 実行先は、起動ユーザーだけが書き込める更新ディレクトリのファイルに限る。
+        result = subprocess.run(  # noqa: S603
+            [str(self.check), str(python), target],
+            env=env,
+            cwd=self.directory,
+            capture_output=True,
+            check=False,
+            timeout=CHECK_TIMEOUT,
+        )
+        if result.returncode:
+            message = result.stderr.decode(errors="replace").strip()[-MAX_CHECK_MESSAGE:]
+            raise UpdateRejectedError(message or f"終了コード {result.returncode}")
 
     def activate(self, python: Path, argv: list[str]) -> None:
         previous = self.marker.read_bytes() if self.marker.exists() else None
