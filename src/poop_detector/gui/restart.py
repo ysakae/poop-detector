@@ -6,7 +6,7 @@ import subprocess
 import threading
 from collections.abc import Callable
 
-from .updates import Upgrade
+from .updates import UpdateRejectedError, Upgrade
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +59,11 @@ class Restart:
     def _prepare(self, upgrade: Upgrade, target: str) -> None:
         try:
             python = upgrade.prepare(target)
+        except UpdateRejectedError as error:
+            logger.warning("バージョン %s への更新を事前の確認が断りました: %s", target, error)
+            with self._lock:
+                upgrade.phase = "rejected"
+            return
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             logger.warning(
                 "バージョン %s の更新準備に失敗しました（%s）", target, type(error).__name__

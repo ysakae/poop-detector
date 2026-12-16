@@ -207,6 +207,64 @@ def test_prepare_refreshes_the_package_index_cache(tmp_path, monkeypatch):
     assert install[install.index("--refresh-package") + 1] == "poop-detector"
 
 
+def _upgrade_with_check(tmp_path, monkeypatch, body):
+    """uv は偽物にし、更新ディレクトリの update-check だけを実際に動かす。"""
+    import subprocess
+
+    from poop_detector.gui import updates
+
+    upgrade = updates.Upgrade(tmp_path / "versions", "/usr/bin/uv")
+    upgrade.directory.mkdir()
+    if body is not None:
+        upgrade.check.write_text("#!/bin/sh\n" + body)
+        upgrade.check.chmod(0o700)
+    real_run = subprocess.run
+
+    def run(command, **options):
+        if command[0] == str(upgrade.check):
+            return real_run(command, **options)
+        return subprocess.CompletedProcess(command, 0, stdout=b"9.9.9\n")
+
+    monkeypatch.setattr(updates.subprocess, "run", run)
+    return upgrade
+
+
+def test_update_check_receives_the_new_python_without_secrets(tmp_path, monkeypatch):
+    seen = tmp_path / "seen"
+    monkeypatch.setenv("POOP_RTSP_URL", "rtsp://test.invalid")
+    upgrade = _upgrade_with_check(
+        tmp_path, monkeypatch, f'echo "$1|$2|$POOP_RTSP_URL" > "{seen}"\n'
+    )
+    python = upgrade.prepare("9.9.9")
+    assert seen.read_text() == f"{python}|9.9.9|\n"
+
+
+def test_update_check_rejection_keeps_the_running_version(tmp_path, monkeypatch, caplog):
+    from poop_detector.gui.restart import Restart
+
+    upgrade = _upgrade_with_check(tmp_path, monkeypatch, "echo 版52は未承認です >&2\nexit 1\n")
+    restart = Restart("gui", upgrade)
+    restart._prepare(upgrade, "9.9.9")
+    assert upgrade.phase == "rejected"
+    assert upgrade.python is None
+    assert not restart.requested.is_set()
+    assert "版52は未承認です" in caplog.text
+    # 準備した環境は残さず、確認のファイルは消さない。
+    assert list(upgrade.directory.iterdir()) == [upgrade.check]
+
+
+def test_broken_update_check_stops_the_update(tmp_path, monkeypatch):
+    # 確認を置いたつもりで動かないときに、確認なしで更新しない。
+    from poop_detector.gui.restart import Restart
+
+    upgrade = _upgrade_with_check(tmp_path, monkeypatch, None)
+    upgrade.check.symlink_to(tmp_path / "missing")
+    restart = Restart("gui", upgrade)
+    restart._prepare(upgrade, "9.9.9")
+    assert upgrade.phase == "failed"
+    assert not restart.requested.is_set()
+
+
 def test_cli_uses_prepared_version_and_reopens_after_exec_failure(tmp_path, monkeypatch):
     from poop_detector import main as cli
     from poop_detector.commands import records
