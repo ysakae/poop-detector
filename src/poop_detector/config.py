@@ -384,7 +384,7 @@ SETTINGS: tuple[Setting, ...] = (
         "away_minutes",
         float,
         _number(1, 240),
-        "1〜240 の数（分。外出中に不在がこの時間続いたら知らせる）",
+        "1〜240 の数（分。お留守番中に不在がこの時間続いたら知らせる）",
     ),
     Setting(
         "presence_exit_area",
@@ -400,7 +400,7 @@ SETTINGS: tuple[Setting, ...] = (
         "enabled",
         bool,
         _always,
-        "true または false（外出中の間だけ静止画を残し、留守中のまとめを作る）",
+        "true または false（お留守番の間だけ静止画を残し、留守中のまとめを作る）",
     ),
     Setting(
         "digest_summary",
@@ -424,7 +424,7 @@ SETTINGS: tuple[Setting, ...] = (
         "snapshot_seconds",
         float,
         _number(10, 600),
-        "10〜600 の数（秒。外出中に静止画を残す間隔）",
+        "10〜600 の数（秒。お留守番中に静止画を残す間隔）",
     ),
     Setting(
         "audio_threshold_db",
@@ -440,7 +440,7 @@ SETTINGS: tuple[Setting, ...] = (
         "notify_seconds",
         float,
         _number(10, 600),
-        "10〜600 の数（秒。外出中に10分のうちこれだけ鳴いていたら知らせる）",
+        "10〜600 の数（秒。お留守番中に10分のうちこれだけ鳴いていたら知らせる）",
     ),
     Setting(
         "away_reminder_hours",
@@ -448,7 +448,7 @@ SETTINGS: tuple[Setting, ...] = (
         "reminder_hours",
         float,
         _number(0, 72),
-        "0〜72 の数（時間。外出中にしてからこの時間たったら、在宅に戻し忘れを知らせる。0 なら知らせない）",
+        "0〜72 の数（時間。お留守番を始めてからこの時間たったら、在宅に戻し忘れを知らせる。0 なら知らせない）",
     ),
     Setting(
         "night_enabled",

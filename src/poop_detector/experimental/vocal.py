@@ -47,7 +47,7 @@ WARMUP_WINDOWS = 10
 GAP_SECONDS = 3.0
 # 鳴いていた時間がこれより短い区間は記録しない（物音1回を除く）。
 MIN_LOUD_SECONDS = 1.0
-# 外出中の通知で、鳴いていた時間を合計する範囲（分）と、次に知らせるまでの間（分）。
+# お留守番中の通知で、鳴いていた時間を合計する範囲（分）と、次に知らせるまでの間（分）。
 NOTICE_MINUTES = 10
 NOTICE_COOLDOWN_MINUTES = 30
 # 区間の音を保つ長さの上限（秒）。モデルにかける音と、評価用に残す音の長さ。
@@ -171,13 +171,13 @@ class VocalClassifier(Protocol):
 
 
 class VocalNotifier(Protocol):
-    """外出中に鳴き続けていることを知らせる通知先。"""
+    """お留守番中に鳴き続けていることを知らせる通知先。"""
 
     def send_vocal(self, loud_seconds: float, minutes: int) -> bool: ...
 
 
 class VocalRecorder:
-    """区間を記録し、外出中に NOTICE_MINUTES の間で audio.notify_seconds 鳴いていたら知らせる。"""
+    """区間を記録し、お留守番中に NOTICE_MINUTES の間で audio.notify_seconds 鳴いていたら知らせる。"""
 
     def __init__(
         self,
@@ -247,7 +247,7 @@ class VocalRecorder:
         loud = sum(item.loud_seconds for item in self.episodes.between(since, now))
         if loud >= self.notify_seconds and self.notifier.send_vocal(loud, NOTICE_MINUTES):
             self.notified_at = now
-            logger.info("外出中に鳴き続けていることを知らせました")
+            logger.info("お留守番中に鳴き続けていることを知らせました")
 
 
 def _ffmpeg_command(source: str) -> list[str]:

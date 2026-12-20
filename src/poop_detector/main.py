@@ -146,7 +146,7 @@ def _monitor_commands(commands: CommandGroup) -> None:
     run_command.add_argument(
         "--presence",
         action="store_true",
-        help="犬がサークルにいない区間を記録し、外出中に続いたら知らせる（features.presence と同じ）",
+        help="犬がサークルにいない区間を記録し、お留守番中に続いたら知らせる（features.presence と同じ）",
     )
     run_command.add_argument(
         "--sleep",

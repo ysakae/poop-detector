@@ -1,4 +1,4 @@
-"""外出中にしてから長い時間たったら、在宅に戻し忘れていないかを一度だけ知らせる。"""
+"""お留守番を始めてから長い時間たったら、在宅に戻し忘れていないかを一度だけ知らせる。"""
 
 import logging
 from datetime import datetime, timedelta
@@ -32,4 +32,4 @@ class AwayReminder:
         # 送れなかったときは残さず、次の確認でまた試す。
         if self.notifier.send_away_reminder(self.hours):
             self.periods.mark_reminded(period.id)
-            logger.info("外出中のままになっていることを知らせました")
+            logger.info("お留守番中のままになっていることを知らせました")

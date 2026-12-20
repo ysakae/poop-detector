@@ -52,7 +52,7 @@ SECTION_TITLES = {
     "floor": "床の候補",
     "trends": "いつもとの違い",
     "night": "夜間のまとめ",
-    "away": "外出中",
+    "away": "お留守番",
     "audio": "鳴き声の記録",
     "digest": "留守中のまとめ",
     "presence": "不在の記録",

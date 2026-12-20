@@ -113,7 +113,7 @@ def test_worker_ignores_ongoing_and_old_periods(tmp_path):
     later = lambda: datetime.now().astimezone() + timedelta(days=3)  # noqa: E731
     worker, store, judge = setup(tmp_path, [answer()], clock=later)
     finished_period(store)
-    AwayMode(store.database).set_away(True)  # 次の外出は続いている
+    AwayMode(store.database).set_away(True)  # 次のお留守番は続いている
     assert not worker.poll_once()
     assert judge.calls == []
 

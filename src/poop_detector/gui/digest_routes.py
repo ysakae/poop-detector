@@ -1,4 +1,4 @@
-"""留守中のまとめ（外出ごとの年表とタイムラプス）の画面のルート。"""
+"""留守中のまとめ（お留守番ごとの年表とタイムラプス）の画面のルート。"""
 
 import logging
 import subprocess
@@ -24,7 +24,7 @@ DIGEST_PAGE = "/digest"
 
 @get(DIGEST_PAGE)
 def digest_page(handler: "Handler", query: Query) -> None:
-    """?id= があればその外出のまとめ、なければ外出の一覧を出す。"""
+    """?id= があればそのお留守番のまとめ、なければお留守番の一覧を出す。"""
     app = handler.app
     periods = AwayPeriods(app.store.database)
     identifier = first(query, "id")
@@ -65,7 +65,7 @@ def digest_page(handler: "Handler", query: Query) -> None:
 
 @get("/digest-video")
 def digest_video(handler: "Handler", query: Query) -> None:
-    """外出の間の静止画のタイムラプス。まだないか静止画が増えていれば、ここで作る。"""
+    """お留守番の間の静止画のタイムラプス。まだないか静止画が増えていれば、ここで作る。"""
     try:
         path = timelapse(DigestSnapshots(handler.app.root), first(query, "id"))
     except KeyError:

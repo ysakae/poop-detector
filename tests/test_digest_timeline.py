@@ -1,4 +1,4 @@
-"""外出や夜の区間の年表（features.digest_timeline.collect）を検証する。"""
+"""お留守番や夜の区間の年表（features.digest_timeline.collect）を検証する。"""
 
 from datetime import UTC, datetime, timedelta
 

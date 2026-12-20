@@ -241,7 +241,7 @@ class Store:
     def events_between(self, start: datetime, end: datetime) -> builtins.list[EventRow]:
         """start <= 開始 < end の検知と記録（開始は actual_start、なければ timestamp）。
 
-        外出や夜の年表は1年分の台帳から数時間分を集めるので、全件を読まずに SQL で絞る。
+        お留守番や夜の年表は1年分の台帳から数時間分を集めるので、全件を読まずに SQL で絞る。
         SQLite が読めない時差表記（+0900 など）は候補に含め、Python の時刻で比べる。
         """
         sql = (

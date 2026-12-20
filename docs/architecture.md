@@ -29,10 +29,10 @@ GUI は `poop-detector gui` で単独起動できます。`poop-detector run --g
   - `records.sheet_wear.SheetWearLog`：シートの汚れの積み重なり（`sheet_wear`）。数え直しはシート交換のお世話の記録から。回数は `events` の確定記録（トレーの外を除く）と未判定の差分検知の候補から数える
   - `records.floor_objects.FloorObjects`：床の候補と人のラベル（`floor_objects`）。判定器の結果（`judge_status`・`judge_label`・`judge_reason`。版38）も同じ行に持つ。枠を描いた画像は `floor-objects/` に置き、バックアップの `ALLOWED` に入れる
   - `features.daily_trends.TrendNotices`：いつもと違う日が続いたことを知らせた（日, 指標）（`trend_notices`）
-  - `records.absences.Absences`・`AwayMode`：犬がサークルにいなかった区間と人のラベル（`absences`）、家族の「外出中」の切り替え（`away_mode`）
-  - `records.away_periods.AwayPeriods`：家族が外出中にしていた区間（`away_periods`）。外出中の切り替え（`AwayMode.set_away`）が同じトランザクションで始め、閉じる。押し忘れを知らせたら `reminded_at` を残す（`features/away_reminder.py`、GUI のサーバーの見張り `commands/context.away_reminder_watch`）。在宅に戻したときは `gui/presence_routes.notify_return` が、押した人以外で `users.push_household` を選んだ家族に Web Push で知らせる
+  - `records.absences.Absences`・`AwayMode`：犬がサークルにいなかった区間と人のラベル（`absences`）、「お留守番」の切り替え（`away_mode`）
+  - `records.away_periods.AwayPeriods`：お留守番の区間（`away_periods`）。お留守番の切り替え（`AwayMode.set_away`）が同じトランザクションで始め、閉じる。押し忘れを知らせたら `reminded_at` を残す（`features/away_reminder.py`、GUI のサーバーの見張り `commands/context.away_reminder_watch`）。在宅に戻したときは `gui/presence_routes.notify_return` が、押した人以外で `users.push_household` を選んだ家族に Web Push で知らせる
   - `records.vocal_episodes.VocalEpisodes`：犬が鳴いていた区間（`vocal_episodes`。時刻・長さ・最大の音量だけで、音声は保存しない）
-  - `records.digest_summaries.DigestSummaries`：留守中のまとめの判定器による要約（`digest_summaries`。外出の区間ごとに1行）
+  - `records.digest_summaries.DigestSummaries`：留守中のまとめの判定器による要約（`digest_summaries`。お留守番の区間ごとに1行）
   - `video.clips.ClipStore`：動画の保存要求と状態
   - `video.clip_reviews.AssessmentStore`：動画の自動判定（`video_assessments`）
   - `video.judge_runs.JudgeRunLog`：判定器を呼んだ記録（`judge_runs`。判定器・モデル・用途・時刻・成否と失敗の種類だけ。用途は `review`・`benchmark` に加えて、相談の `advice`、カロリー探しの `food_lookup`、床の候補の判定の `floor`、留守中のまとめの要約の `digest`）
@@ -98,8 +98,8 @@ GUI は `poop-detector gui` で単独起動できます。`poop-detector run --g
 | `SheetWearExtension` | `sheet.enabled`（既定で有効） | 通知済み状態の更新のたびに汚れの割合（`IncrementalDetector.wear_ratio`）を記録し、交換どきを一度だけ知らせる（`features/sheet_wear.py`）。判断に使う割合は、光の一時的な変化を除くため、直近の `STEADY_WINDOW` の間でいちばん低い値（`records.sheet_wear.steady_ratio`）。ホームが開くたびに求めるので、`SheetWearLog.status` は測定を新しい順にたどり、窓の始まりに効いていた値か交換の時点まで読んだらやめる |
 | `SheetMischiefExtension` | `sheet.mischief` | 犬がトレーを離れてから `START_WINDOW` 以内に始まった大きな変化（`occupied_ratio` 以上の `occupied` か `unstable`）が続くか、映像が届くのにトレーを見失い続けたら、シートを荒らされたとして一度だけ知らせる。`DogExtension` の後ろに置き、その `state` を読む（`experimental/sheet_mischief.py`） |
 | `FloorObjectExtension` | `--floor-objects` | 位置合わせ前の映像で、犬のいない場面の背景と比べて床に新しく現れて動かない物を候補にし、記録して知らせる（`experimental/floor_objects.py`）。犬検出の推論は行動マップ・睡眠と共有する |
-| `PresenceExtension` | `--presence` | 位置合わせ前の映像で、睡眠の記録と同じ `MotionSampler` で1秒ごとに在室を観測し、`left` が続いた区間を不在として記録する。外出中（`AwayMode`）に `presence.away_minutes` 続いたら一度だけ知らせ、戻ったら知らせる（`features/presence.py`） |
-| `SnapshotExtension` | `digest.enabled`（既定で有効）・`night.enabled` | 外出中の区間がある間と夜の時間帯の間だけ、位置合わせ前の映像を縮めた静止画を `digest/<区間の ID>/` に残し、`KEEP_DAYS` より古い区間を消す（`features/digest.py`）。タイムラプスは GUI から要求されたときに JPEG を1枚ずつ FFmpeg に渡して作り、打ち切りの時間を静止画の枚数に比例させる（`TIMELAPSE_SECONDS_PER_FRAME`。最低は録画と同じ `ENCODE_TIMEOUT`） |
+| `PresenceExtension` | `--presence` | 位置合わせ前の映像で、睡眠の記録と同じ `MotionSampler` で1秒ごとに在室を観測し、`left` が続いた区間を不在として記録する。お留守番中（`AwayMode`）に `presence.away_minutes` 続いたら一度だけ知らせ、戻ったら知らせる（`features/presence.py`） |
+| `SnapshotExtension` | `digest.enabled`（既定で有効）・`night.enabled` | お留守番の区間がある間と夜の時間帯の間だけ、位置合わせ前の映像を縮めた静止画を `digest/<区間の ID>/` に残し、`KEEP_DAYS` より古い区間を消す（`features/digest.py`）。タイムラプスは GUI から要求されたときに JPEG を1枚ずつ FFmpeg に渡して作り、打ち切りの時間を静止画の枚数に比例させる（`TIMELAPSE_SECONDS_PER_FRAME`。最低は録画と同じ `ENCODE_TIMEOUT`） |
 | `CameraWatchdogExtension` | `watchdog.enabled`（既定で有効） | 位置合わせ前の映像が届かない時間を数え、カメラの不調として知らせる（`features/watchdog.py`） |
 
 新しい機能は `monitor(..., extensions=[...])` に渡せば、`Monitor` を変えずに足せます。
@@ -215,15 +215,15 @@ OpenCV のネットはスレッド間で共有しないので、`ClipScreener` �
 
 ## 鳴き声の記録（`experimental/vocal.py`）
 
-音声は監視ループの拡張ではなく、`run --audio` のときに `commands/run.audio_recording` が始める別のスレッド（`audio_watch`）で読みます。`AudioReader` が映像とは別の FFmpeg で RTSP の音声だけを 16kHz・モノラルの PCM にして読み、`measure` が窓（`WINDOW_SECONDS`）ごとの音量と鳴き声の帯域の割合を、`VocalDetector` が背景の音量と比べて鳴いていた区間を求めます。`VocalRecorder` が区間を `vocal_episodes` に記録し、外出中（`AwayMode`）なら `NOTICE_MINUTES` の合計で知らせます。FFmpeg が止まったら `RETRY_SECONDS` あけて読み直し、監視の終了時は FFmpeg を止めてスレッドを待ちます。RTSP URL を含むコマンドと FFmpeg の出力はログに出しません。`check-camera --audio` は `probe_audio`（ffprobe）で音声の有無を確かめます。`VocalDetector` は続いている区間の音をメモリーに保ち（最長 `MAX_CLIP_SECONDS`）、`audio.model` のときは `experimental/vocal_model.YamnetClassifier`（LiteRT で `yamnet.tflite` を動かす。任意の依存 `audio-model`）が区間の音から犬らしさといちばん近いクラスを求めて `vocal_episodes`（版45）に足します。`audio.keep_days` のときだけ区間の音を `vocal-clips/<区間の ID>.wav` に残し、その日数で消します（バックアップの `ALLOWED` に入れない）。モデルは `setup-vocal-model` が固定の URL から SHA-256 を確かめて `models/yamnet/` に取得します。
+音声は監視ループの拡張ではなく、`run --audio` のときに `commands/run.audio_recording` が始める別のスレッド（`audio_watch`）で読みます。`AudioReader` が映像とは別の FFmpeg で RTSP の音声だけを 16kHz・モノラルの PCM にして読み、`measure` が窓（`WINDOW_SECONDS`）ごとの音量と鳴き声の帯域の割合を、`VocalDetector` が背景の音量と比べて鳴いていた区間を求めます。`VocalRecorder` が区間を `vocal_episodes` に記録し、お留守番中（`AwayMode`）なら `NOTICE_MINUTES` の合計で知らせます。FFmpeg が止まったら `RETRY_SECONDS` あけて読み直し、監視の終了時は FFmpeg を止めてスレッドを待ちます。RTSP URL を含むコマンドと FFmpeg の出力はログに出しません。`check-camera --audio` は `probe_audio`（ffprobe）で音声の有無を確かめます。`VocalDetector` は続いている区間の音をメモリーに保ち（最長 `MAX_CLIP_SECONDS`）、`audio.model` のときは `experimental/vocal_model.YamnetClassifier`（LiteRT で `yamnet.tflite` を動かす。任意の依存 `audio-model`）が区間の音から犬らしさといちばん近いクラスを求めて `vocal_episodes`（版45）に足します。`audio.keep_days` のときだけ区間の音を `vocal-clips/<区間の ID>.wav` に残し、その日数で消します（バックアップの `ALLOWED` に入れない）。モデルは `setup-vocal-model` が固定の URL から SHA-256 を確かめて `models/yamnet/` に取得します。
 
 ## 留守中のまとめの要約（`features/digest_summary.py`）
 
-`digest.summary` を有効にすると、GUI のサーバーの見張り（`commands/context.digest_summary_watch`）が `DigestSummaryWorker.poll_once` を呼びます。`DigestSummaries.claim` は、`RESUME_HOURS` 以内に終わった外出でまだ要約のないものを頼んだことにし、頼まれている要約を `BEGIN IMMEDIATE` の中で1件 `running` にして取り出します。年表（`features/digest_timeline.collect`）を文字にして判定器に渡し（`digest.summary_images` なら静止画を `MAX_IMAGES` 枚まで添える）、`SUMMARY_SCHEMA` に沿った要約と気になる点を受け取ります。呼び出しは `judge_runs` に用途 `digest` で残し、1時間に `HOURLY_LIMIT` 回までに抑えます。版40では、用途の CHECK を作り直す処理を `_rebuild_judge_runs` にまとめました（それより前の移行処理は書き換えていません）。
+`digest.summary` を有効にすると、GUI のサーバーの見張り（`commands/context.digest_summary_watch`）が `DigestSummaryWorker.poll_once` を呼びます。`DigestSummaries.claim` は、`RESUME_HOURS` 以内に終わったお留守番でまだ要約のないものを頼んだことにし、頼まれている要約を `BEGIN IMMEDIATE` の中で1件 `running` にして取り出します。年表（`features/digest_timeline.collect`）を文字にして判定器に渡し（`digest.summary_images` なら静止画を `MAX_IMAGES` 枚まで添える）、`SUMMARY_SCHEMA` に沿った要約と気になる点を受け取ります。呼び出しは `judge_runs` に用途 `digest` で残し、1時間に `HOURLY_LIMIT` 回までに抑えます。版40では、用途の CHECK を作り直す処理を `_rebuild_judge_runs` にまとめました（それより前の移行処理は書き換えていません）。
 
 ## 夜間のまとめ（`features/night.py`）
 
-夜の区間は表を持たず、`night.hours` から `night_window` が時刻で決めます。夜の名前は始まった日で、静止画は `digest/night-YYYYMMDD/` に置きます（`DigestSnapshots` は外出の区間の ID とこの名前の両方を受け付ける）。`SnapshotExtension` は `snapshot_targets` が返す夜と外出のフォルダーに `save_many` で1回だけ書き、2つ目からはハードリンクで共有します。睡眠の数字は `summarize_states`（副作用のない関数）が求めます。一覧（14夜分）と比較は `night_summary` で、`SleepStore.states` が SQL で1970年からの分の番号にした状態を受け取り、時刻を Python で1件ずつ解釈しません（`sleep_summary` は分の記録から同じ数字を求める）。`sleep_deviation` が前の `USUAL_DAYS` 夜と `daily_trends.deviation` で比べます。年表は留守中のまとめと同じ `digest_timeline.collect` に、起きていた時間帯を足したものです。`collect` は台帳を全件読まず、検知と記録は `Store.events_between`、動画は `ClipStore.ready_between`（索引 `clips_by_status_time` の範囲を前後1日広げて読み、時刻で比べ直す）で区間の分だけを読みます。朝の知らせは GUI のサーバーの見張り（`commands/context.night_watch`）が `NightNotices.notify` を呼び、`night_notices`（版43）に残して同じ夜を繰り返しません。画面は `gui/night_routes.py`（`/night`）です。
+夜の区間は表を持たず、`night.hours` から `night_window` が時刻で決めます。夜の名前は始まった日で、静止画は `digest/night-YYYYMMDD/` に置きます（`DigestSnapshots` はお留守番の区間の ID とこの名前の両方を受け付ける）。`SnapshotExtension` は `snapshot_targets` が返す夜とお留守番のフォルダーに `save_many` で1回だけ書き、2つ目からはハードリンクで共有します。睡眠の数字は `summarize_states`（副作用のない関数）が求めます。一覧（14夜分）と比較は `night_summary` で、`SleepStore.states` が SQL で1970年からの分の番号にした状態を受け取り、時刻を Python で1件ずつ解釈しません（`sleep_summary` は分の記録から同じ数字を求める）。`sleep_deviation` が前の `USUAL_DAYS` 夜と `daily_trends.deviation` で比べます。年表は留守中のまとめと同じ `digest_timeline.collect` に、起きていた時間帯を足したものです。`collect` は台帳を全件読まず、検知と記録は `Store.events_between`、動画は `ClipStore.ready_between`（索引 `clips_by_status_time` の範囲を前後1日広げて読み、時刻で比べ直す）で区間の分だけを読みます。朝の知らせは GUI のサーバーの見張り（`commands/context.night_watch`）が `NightNotices.notify` を呼び、`night_notices`（版43）に残して同じ夜を繰り返しません。画面は `gui/night_routes.py`（`/night`）です。
 
 ## 監視の停止とカメラの不調の見張り
 
@@ -253,8 +253,8 @@ Starlette（ASGI）のアプリを uvicorn で動かすサーバーで、HTML �
 | `gui/advice_routes.py`・`gui/advice_page.py`・`gui/advice_worker.py` | ごはんの目安と相談（`/advice`・`/advice/foods`）。ルートは、プロフィールの保存・フードの登録と停止・バーコードの読み取りと結び付け・相談の質問・再質問・削除・状態の問い合わせを受け付ける。`advice_page.py` が画面の値（目安・実績・会話）とホームの「今日の目安」（`today_guide`）を整え、`advice_worker.py` が GUI の稼働中に作業スレッドを動かす |
 | `gui/markdown_text.py` | AI の回答の Markdown を、許したタグと https のリンクだけの HTML にする（`Markup` を作る唯一の場所） |
 | `gui/trends_page.py`・`gui/trends_routes.py` | いつもとの違い（`/trends`）の表と、ホームの「昨日はいつもと違いました」 |
-| `gui/presence_routes.py` | 不在の記録（`/presence`）とラベル、家族の「外出中」の切り替え（`/away`。ホームにも出す） |
-| `gui/digest_page.py`・`gui/digest_routes.py`・`gui/digest_summary_routes.py` | 留守中のまとめ（`/digest`）。年表は `features/digest_timeline.collect` が台帳から集め、GUI はアイコンとリンクを付ける。外出の間の記録・検知・動画・不在・床の候補・睡眠を年表にし、判定器による要約（`digest.summary`）とその作り直し（`/digest/summary`）を出し、タイムラプス（`/digest-video`。`clip_pages.stream_file` で Range に対応）を出す |
+| `gui/presence_routes.py` | 不在の記録（`/presence`）とラベル、「お留守番」の切り替え（`/away`。ホームにも出す） |
+| `gui/digest_page.py`・`gui/digest_routes.py`・`gui/digest_summary_routes.py` | 留守中のまとめ（`/digest`）。年表は `features/digest_timeline.collect` が台帳から集め、GUI はアイコンとリンクを付ける。お留守番の間の記録・検知・動画・不在・床の候補・睡眠を年表にし、判定器による要約（`digest.summary`）とその作り直し（`/digest/summary`）を出し、タイムラプス（`/digest-video`。`clip_pages.stream_file` で Range に対応）を出す |
 | `gui/vocal_routes.py` | 鳴き声の記録（`/vocal`）。日ごとの回数と鳴いていた時間、最近の区間 |
 | `gui/floor_routes.py` | 床の候補（`/floor`）の一覧・画像・ラベルの保存 |
 | `gui/clip_routes.py` | 録画要求、ラベル付け、確定、保護、評価候補の選択、録画整理の各 POST を受け付ける |

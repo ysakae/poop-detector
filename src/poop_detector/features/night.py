@@ -192,7 +192,7 @@ def length_text(minutes: float) -> str:
 def snapshot_targets(
     night_hours: str | None, now: datetime, away_id: str | None
 ) -> Mapping[str, None]:
-    """いま静止画を残す先（夜・外出の区間のフォルダーの名前）。順序つきで重なりを除く。"""
+    """いま静止画を残す先（夜・お留守番の区間のフォルダーの名前）。順序つきで重なりを除く。"""
     targets: dict[str, None] = {}
     if night_hours:
         night = night_of(now, night_hours)
