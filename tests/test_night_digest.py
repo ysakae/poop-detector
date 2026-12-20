@@ -156,7 +156,7 @@ def test_snapshots_are_saved_at_night_and_shared_with_away(tmp_path):
     [night_frame, shared] = snapshots.frames(night_id(NIGHT))[-1:] + snapshots.frames(
         periods.current().id
     )
-    # 外出中と重なったときは1回だけ書き、もう一方は同じファイルを指す。
+    # お留守番中と重なったときは1回だけ書き、もう一方は同じファイルを指す。
     assert os.path.samefile(night_frame, shared)
 
 

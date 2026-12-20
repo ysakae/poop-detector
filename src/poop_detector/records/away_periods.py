@@ -1,4 +1,4 @@
-"""家族が「外出中」にしていた区間（留守中のダイジェストの単位）を保存する。"""
+"""お留守番の区間（留守中のダイジェストの単位）を保存する。"""
 
 import sqlite3
 from dataclasses import dataclass
@@ -11,7 +11,7 @@ from .events import utcnow
 
 @dataclass(frozen=True)
 class AwayPeriod:
-    """外出中の1区間。ended_at が None なら外出中。"""
+    """お留守番の1区間。ended_at が None ならお留守番中。"""
 
     id: str
     started_at: datetime
@@ -31,7 +31,7 @@ def _period(row: sqlite3.Row) -> AwayPeriod:
 
 
 class AwayPeriods:
-    """away_periods テーブル。外出中の切り替え（records.absences.AwayMode）が書く。"""
+    """away_periods テーブル。お留守番の切り替え（records.absences.AwayMode）が書く。"""
 
     def __init__(self, database: Database) -> None:
         self.database = database
@@ -73,7 +73,7 @@ def _open(db: sqlite3.Connection) -> AwayPeriod | None:
 
 
 def switch(db: sqlite3.Connection, away: bool, user: str) -> None:
-    """外出中の切り替えと同じトランザクションで、区間を始めるか閉じる（同じ状態なら何もしない）。"""
+    """お留守番の切り替えと同じトランザクションで、区間を始めるか閉じる（同じ状態なら何もしない）。"""
     current = _open(db)
     if away and current is None:
         db.execute(

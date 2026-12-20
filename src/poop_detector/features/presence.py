@@ -1,4 +1,4 @@
-"""犬がサークルにいない区間を記録し、外出中に続いたら脱走の可能性として知らせる。
+"""犬がサークルにいない区間を記録し、お留守番中に続いたら脱走の可能性として知らせる。
 
 在室の観測は睡眠の記録と同じ MotionSampler（still・moving・left・unknown）を使う。
 丸まって寝ている犬は検出が当たらないので、検出が外れただけでは不在にしない。
@@ -22,12 +22,12 @@ from .dog import Box, Predict
 from .sleep import Presence
 
 logger = logging.getLogger(__name__)
-# 外出中の通知に失敗したとき、次に試すまでの秒数。
+# お留守番中の通知に失敗したとき、次に試すまでの秒数。
 RETRY_SECONDS = 60
 
 
 class PresenceNotifier(Protocol):
-    """外出中の不在と、そのあとの戻りを知らせる通知先。"""
+    """お留守番中の不在と、そのあとの戻りを知らせる通知先。"""
 
     def send_absence(self, since: datetime, minutes: float) -> bool: ...
     def send_return(self, minutes: float) -> bool: ...
@@ -41,7 +41,7 @@ class PresenceSampler(Protocol):
 
 
 class PresenceTracker:
-    """在室の観測から不在の区間を決めて記録し、外出中なら知らせる。"""
+    """在室の観測から不在の区間を決めて記録し、お留守番中なら知らせる。"""
 
     def __init__(
         self, absences: Absences, away: AwayMode, config: Config, notifier: PresenceNotifier
@@ -89,7 +89,7 @@ class PresenceTracker:
         if self.notifier.send_absence(since, (now - since).total_seconds() / 60):
             self.notified = True
             self.absences.mark_notified(row)
-            logger.info("外出中に犬がサークルにいないことを知らせました")
+            logger.info("お留守番中に犬がサークルにいないことを知らせました")
         else:
             self.next_try = now + timedelta(seconds=RETRY_SECONDS)
 

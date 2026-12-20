@@ -235,7 +235,7 @@ def test_home_toggle_presence_page_and_labels(gui):
     database = store.database
     cookie = login(server, role="member")
     _, _, body = exchange(server, "GET", "/", headers=cookie, auth=False)
-    assert "外出中にする" in body.decode()
+    assert "お留守番を始める" in body.decode()
     status, _ = submit(server, "/away", {"away": "1", "back": "/presence"}, page="/")
     assert status == 303
     assert AwayMode(database).since() is not None

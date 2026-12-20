@@ -1,4 +1,4 @@
-"""犬がサークルにいなかった区間（不在）と、家族の「外出中」の切り替えを保存する。"""
+"""犬がサークルにいなかった区間（不在）と、「お留守番」の切り替えを保存する。"""
 
 import sqlite3
 from dataclasses import dataclass
@@ -20,7 +20,7 @@ ABSENCE_LABELS = {
 
 @dataclass(frozen=True)
 class Absence:
-    """不在の1区間。ended_at が None なら続いている。away は外出中に始まったか。"""
+    """不在の1区間。ended_at が None なら続いている。away はお留守番中に始まったか。"""
 
     id: str
     started_at: datetime
@@ -94,13 +94,13 @@ class Absences:
 
 
 class AwayMode:
-    """家族の「外出中」の切り替え（away_mode テーブルの1行）。"""
+    """「お留守番」の切り替え（away_mode テーブルの1行）。"""
 
     def __init__(self, database: Database) -> None:
         self.database = database
 
     def since(self) -> datetime | None:
-        """外出中ならその始まりの時刻、在宅なら None。"""
+        """お留守番中ならその始まりの時刻、在宅なら None。"""
         with self.database.connect() as db:
             return self._since(db)
 
@@ -110,10 +110,10 @@ class AwayMode:
         return datetime.fromisoformat(row[0]) if row and row[0] else None
 
     def set_away(self, away: bool, user: str = "") -> None:
-        """外出中を切り替える。外出中の区間（away_periods）も同じトランザクションで更新する。"""
+        """お留守番を切り替える。お留守番の区間（away_periods）も同じトランザクションで更新する。"""
         with self.database.connect() as db:
             if (self._since(db) is not None) == away:
-                # 押し直しでは、外出中の始まりの時刻を変えない。
+                # 押し直しでは、お留守番中の始まりの時刻を変えない。
                 return
             switch(db, away, user)
             db.execute(

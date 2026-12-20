@@ -68,7 +68,7 @@ if TYPE_CHECKING:
 
 PAGE_STATUS = "/page-status"
 ASSETS = Path(__file__).with_name("static")
-# 外出から戻ってこの時間の間は、ホームに留守中のまとめの入口を出す。
+# お留守番が終わってこの時間の間は、ホームに留守中のまとめの入口を出す。
 DIGEST_HOME_HOURS = 24
 # 管理の画面を /manage の下へまとめる前の URL（#86）。古いブックマークを新しい場所へ移す。
 MOVED_PAGES = {

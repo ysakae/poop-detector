@@ -68,13 +68,13 @@
 {% if value %}<time datetime="{{ value.iso }}" title="{{ value.full }}">{{ value.clock if clock else value.text }}</time>{% endif %}
 {%- endmacro %}
 
-{#- 家族の「外出中」の切り替え。back は押したあとに戻る画面。 -#}
+{#- 「お留守番」の切り替え。back は押したあとに戻る画面。 -#}
 {% macro away_toggle(away, token, back="/", show_home=false, filters=none) -%}
 <form method="post" action="/away" class="away-toggle">{{ csrf_field(token) }}<input type="hidden" name="back" value="{{ back }}">
 {% if filters %}{{ hidden_fields(filters) }}{% endif %}
-{% if away %}<p>{{ chip("外出中", "warn") }}</p><button class="secondary" name="away" value="0">在宅に戻す</button>
+{% if away %}<p>{{ chip("お留守番中", "warn") }}</p><button class="secondary" name="away" value="0">在宅に戻す</button>
 <p class="note away-help">犬がサークルにいない時間が続くと知らせます。</p>
-{% else %}{% if show_home %}<p>{{ chip("在宅", "ok") }}</p>{% endif %}<button class="secondary" name="away" value="1">外出中にする</button>{% endif %}
+{% else %}{% if show_home %}<p>{{ chip("在宅", "ok") }}</p>{% endif %}<button class="secondary" name="away" value="1">お留守番を始める</button>{% endif %}
 </form>
 {%- endmacro %}
 

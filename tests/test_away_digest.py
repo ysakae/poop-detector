@@ -180,7 +180,7 @@ def test_digest_pages_show_timeline_video_and_home_link(gui):
     status, _, body = exchange(server, "GET", f"/digest?id={period.id}", headers=cookie, auth=False)
     html = body.decode()
     assert status == 200
-    assert "外出中" in html
+    assert "お留守番中" in html
     assert "サークルにいない（約12分）" in html
     assert f"/digest-video?id={period.id}" in html
     assert "静止画 3枚" in html

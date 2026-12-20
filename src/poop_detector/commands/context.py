@@ -39,7 +39,7 @@ TREND_CHECK_SECONDS = 1800
 FLOOR_JUDGE_SECONDS = 60
 FLOOR_WORKDIR = "floor-work"
 DIGEST_WORKDIR = "digest-work"
-# 外出中のままの押し忘れを確かめる間隔（秒）。
+# お留守番中のままの押し忘れを確かめる間隔（秒）。
 AWAY_REMINDER_SECONDS = 600
 
 
@@ -189,7 +189,7 @@ def trend_watch(context: CommandContext, notifier: ToiletNotifier) -> Iterator[N
 
 @contextmanager
 def away_reminder_watch(context: CommandContext, notifier: ToiletNotifier) -> Iterator[None]:
-    """GUI のサーバーの間、外出中のままの押し忘れを確かめる（away.reminder_hours が 0 なら何もしない）。"""
+    """GUI のサーバーの間、お留守番中のままの押し忘れを確かめる（away.reminder_hours が 0 なら何もしない）。"""
     hours = context.config.away_reminder_hours
     if hours <= 0:
         yield

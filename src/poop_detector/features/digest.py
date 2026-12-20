@@ -1,6 +1,6 @@
 """留守中のダイジェストの静止画を残し、タイムラプスの動画を作る。
 
-常時録画はしないので、家族が「外出中」にしている間（records.away_periods）だけ、
+常時録画はしないので、お留守番の間（records.away_periods）だけ、
 位置合わせ前の映像を SNAPSHOT_WIDTH に縮めた JPEG を digest/<区間の ID>/ に一定の間隔で残す。
 KEEP_DAYS より古い区間の静止画は消す。バックアップの ALLOWED には入れない。
 """
@@ -33,11 +33,11 @@ TIMELAPSE_FPS = 12
 TIMELAPSE_NAME = "timelapse.mp4"
 # 変換を打ち切る秒数は、静止画1枚につきこの秒数（最低は録画と同じ ENCODE_TIMEOUT）。
 # 1日分（1440枚）で72秒。手元の Apple Silicon では1日分が1秒ほどで終わるが、
-# 何日も続いた外出や、遅いマシン（Docker・Linux）でも打ち切らないよう大きめにとる。
+# 何日も続いたお留守番や、遅いマシン（Docker・Linux）でも打ち切らないよう大きめにとる。
 TIMELAPSE_SECONDS_PER_FRAME = 0.05
 # 古い区間を消すかを確かめる間隔（秒）。
 CLEANUP_SECONDS = 3600
-# 外出の区間の ID（32桁の16進数）か、夜の名前（night-YYYYMMDD。features.night）。
+# お留守番の区間の ID（32桁の16進数）か、夜の名前（night-YYYYMMDD。features.night）。
 _ID = re.compile(r"[0-9a-f]{32}|night-\d{8}")
 
 
@@ -53,7 +53,7 @@ class DigestSnapshots:
         return self.base / period_id
 
     def save_many(self, period_ids: Sequence[str], frame: Frame, at: datetime) -> list[Path]:
-        """複数の区間（夜と外出が重なったとき）に、1回だけ書いて同じファイルを共有する。
+        """複数の区間（夜とお留守番が重なったとき）に、1回だけ書いて同じファイルを共有する。
 
         2つ目からはハードリンクにし、作れないファイルシステムでは写す。
         """
@@ -127,7 +127,7 @@ def timelapse(snapshots: DigestSnapshots, period_id: str) -> Path | None:
 
 
 class SnapshotExtension(MonitorExtension):
-    """外出中の間と、night_hours の夜の間だけ、位置合わせ前の映像を interval 秒ごとに残す。"""
+    """お留守番の間と、night_hours の夜の間だけ、位置合わせ前の映像を interval 秒ごとに残す。"""
 
     def __init__(
         self,

@@ -38,7 +38,7 @@ class TimelineItem:
 
 @dataclass(frozen=True)
 class Digest:
-    """1回の外出のまとめ。asleep_minutes は睡眠の記録があるときだけ。"""
+    """1回のお留守番のまとめ。asleep_minutes は睡眠の記録があるときだけ。"""
 
     period: AwayPeriod
     end: datetime
@@ -63,7 +63,7 @@ def timeline_item(entry: TimelineEntry) -> TimelineItem:
 
 
 def build_digest(app: "GuiApp", period: AwayPeriod) -> Digest:
-    """外出の間（外出中ならいままで）の出来事を、時刻の順に並べる。"""
+    """お留守番の間（お留守番中ならいままで）の出来事を、時刻の順に並べる。"""
     end = period.ended_at or local_now()
     content = collect(app.store, app.clips, app.root, period.started_at, end, SOURCES)
     return Digest(period, end, [timeline_item(e) for e in content.entries], content.asleep_minutes)

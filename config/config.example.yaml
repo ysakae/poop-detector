@@ -24,7 +24,7 @@ features:
   # 床に新しく現れて動かない物（異物・嘔吐の跡など）の候補を記録する（実験的。
   # setup-activity-map の床面の登録が必要。犬の検出を自動で有効にする）
   floor_objects: false
-  # 犬がサークルにいない区間を記録し、外出中に続いたら知らせる（setup-activity-map の床面の
+  # 犬がサークルにいない区間を記録し、お留守番中に続いたら知らせる（setup-activity-map の床面の
   # 登録が必要。犬の検出を自動で有効にする）
   presence: false
   # カメラの音声から鳴いていた時間を記録する（実験的。音声そのものは保存しない）
@@ -106,11 +106,11 @@ sheet:
   mischief: false  # シートを荒らされたら知らせる（実験的。犬の検出が必要）
   mischief_seconds: 60  # 犬がいないのに大きな変化が続いたら知らせるまでの秒数
 
-# 外出中のままの押し忘れ。外出中にしてからこの時間たったら一度だけ知らせる（0 なら知らせない）
+# お留守番中のままの押し忘れ。お留守番を始めてからこの時間たったら一度だけ知らせる（0 なら知らせない）
 away:
   reminder_hours: 12
 
-# 留守中のまとめ。ホームで「外出中」にしている間だけ静止画を残す（7日で消す）。
+# 留守中のまとめ。お留守番の間だけ静止画を残す（7日で消す）。
 digest:
   enabled: true
   snapshot_seconds: 60   # 静止画を残す間隔（秒）
@@ -121,7 +121,7 @@ digest:
 # 鳴き声の記録（features.audio を有効にして使う）
 audio:
   threshold_db: 15      # 周りの静かなときの音量より、これだけ大きい音を候補にする
-  notify_seconds: 60    # 外出中に10分のうちこれだけ鳴いていたら知らせる（秒）
+  notify_seconds: 60    # お留守番中に10分のうちこれだけ鳴いていたら知らせる（秒）
   model: false          # 鳴き声らしさを YAMNet で確かめる（setup-vocal-model と uv sync --extra audio-model）
   keep_days: 0          # 鳴き声の区間の音を評価用に残す日数（0 なら残さない）
 
@@ -138,7 +138,7 @@ trends:
 # 不在の記録（features.presence を有効にして使う）
 presence:
   min_minutes: 3     # これより短い不在は記録しない（分）
-  away_minutes: 10   # 外出中に不在がこの時間続いたら知らせる（分）
+  away_minutes: 10   # お留守番中に不在がこの時間続いたら知らせる（分）
   exit_area: ""      # 出入口を囲む矩形。「左,上,右,下」を映像の幅・高さに対する0〜1の割合で指定
 
 # 床の候補（実験的。features.floor_objects を有効にして使う）。false なら記録だけで通知しない。

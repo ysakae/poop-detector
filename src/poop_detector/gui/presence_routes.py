@@ -1,4 +1,4 @@
-"""不在の記録（犬がサークルにいなかった区間）と、家族の「外出中」の切り替えの画面。"""
+"""不在の記録（犬がサークルにいなかった区間）と、「お留守番」の切り替えの画面。"""
 
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode
@@ -78,10 +78,10 @@ def notify_return(app: "GuiApp", user: "User | None", period_id: str) -> None:
 
 @post("/away")
 def set_away(handler: "Handler", form: Form) -> None:
-    """家族の「外出中」を切り替え、もとの画面へ戻す。"""
+    """「お留守番」を切り替え、もとの画面へ戻す。"""
     away = form.fields.get("away")
     if away not in ("1", "0"):
-        handler.respond(400, "外出中か在宅かを選んでください")
+        handler.respond(400, "お留守番中か在宅かを選んでください")
         return
     user = handler.user.name if handler.user is not None else ""
     database = handler.app.store.database

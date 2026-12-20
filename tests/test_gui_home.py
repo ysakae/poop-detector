@@ -162,7 +162,7 @@ def test_home_groups_away_and_reports_under_watch(gui, monkeypatch):
         return panel[0]
 
     panel = watch_panel()
-    assert "外出中にする" in panel
+    assert "お留守番を始める" in panel
     assert 'href="/digest?' not in panel
     assert 'href="/night?' not in panel
     away.set_away(True)

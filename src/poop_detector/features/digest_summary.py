@@ -1,6 +1,6 @@
 """留守中のまとめに、判定器による短い文章の要約を付ける（digest.summary）。
 
-GUI のサーバーの見張り（commands.context.digest_summary_watch）が、終わった外出と、
+GUI のサーバーの見張り（commands.context.digest_summary_watch）が、終わったお留守番と、
 画面で頼まれた作り直しを1件ずつ処理する。既定では年表の文字だけを送り、
 digest.summary_images を有効にしたときだけ静止画を MAX_IMAGES 枚まで添える。
 要約は記録を見返すきっかけで、獣医師の判断の代わりではない。
@@ -28,13 +28,13 @@ from .digest_timeline import TimelineEntry, collect
 logger = logging.getLogger(__name__)
 PURPOSE = "digest"
 HOURLY_LIMIT = 4
-# この時間より前に終わった外出は、頼まれない限り要約しない。
+# この時間より前に終わったお留守番は、頼まれない限り要約しない。
 RESUME_HOURS = 24
 MAX_IMAGES = 4
 MAX_SUMMARY = 400
 MAX_POINTS = 5
 MAX_POINT = 80
-# 指示に並べる出来事の数の上限（長い外出で指示が長くなりすぎないように）。
+# 指示に並べる出来事の数の上限（長いお留守番で指示が長くなりすぎないように）。
 MAX_ENTRIES = 80
 INVALID_OUTPUT = "invalid_output"
 
@@ -80,7 +80,7 @@ def summary_prompt(
     if asleep_minutes is not None:
         facts.append(f"寝ていた時間: {_length(asleep_minutes)}")
     pictures = (
-        f"\n添付の{images}枚は、外出の間のカメラの静止画を時刻の順に間引いたものです。"
+        f"\n添付の{images}枚は、お留守番の間のカメラの静止画を時刻の順に間引いたものです。"
         if images
         else ""
     )
@@ -145,7 +145,7 @@ class DigestSummaryWorker:
         judge, provider, model = self.choose()
         try:
             if period is None or period.ended_at is None:
-                raise ValueError("外出の区間がありません")
+                raise ValueError("お留守番の区間がありません")
             summary, points = self._summarize(judge, period_id, period.started_at, period.ended_at)
         except Exception as error:
             # 文言は出さず（CLI の応答を含みうる）、種類だけを残す。

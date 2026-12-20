@@ -163,22 +163,22 @@ class ToiletNotifier:
         return self._display(message, path="/floor?" + urlencode({"id": object_id}))
 
     def send_vocal(self, loud_seconds: float, minutes: int) -> bool:
-        """外出中に、minutes 分のうち loud_seconds 秒ほど鳴いていたことを知らせる。"""
+        """お留守番中に、minutes 分のうち loud_seconds 秒ほど鳴いていたことを知らせる。"""
         loud = (
             f"約{max(1, round(loud_seconds / 60))}分"
             if loud_seconds >= 60
             else f"約{round(loud_seconds)}秒"
         )
         message = (
-            f"外出中に、{self.owner}鳴き声らしい音がこの{minutes}分で{loud}続いています。"
+            f"お留守番中に、{self.owner}鳴き声らしい音がこの{minutes}分で{loud}続いています。"
             "ライブ映像で様子を確かめてください。"
         )
         return self._display(message, path="/vocal")
 
     def send_away_reminder(self, hours: float) -> bool:
-        """外出中にしてから hours 時間たったことを知らせる（在宅に戻し忘れの確認）。"""
+        """お留守番を始めてから hours 時間たったことを知らせる（在宅に戻し忘れの確認）。"""
         message = (
-            f"外出中にしてから{hours:g}時間たちました。帰宅していたら、"
+            f"お留守番を始めてから{hours:g}時間たちました。帰宅していたら、"
             "ホームで「在宅に戻す」を押してください。"
         )
         return self._display(message, path="/")
@@ -193,16 +193,16 @@ class ToiletNotifier:
         return self._display(message, path="/night?" + urlencode({"day": night.isoformat()}))
 
     def send_absence(self, since: datetime, minutes: float) -> bool:
-        """外出中に、犬がサークルにいない時間が続いていることを知らせる。"""
+        """お留守番中に、犬がサークルにいない時間が続いていることを知らせる。"""
         start = since.astimezone().strftime("%H:%M")
         message = (
-            f"外出中ですが、{self.owner}姿が{start}から約{minutes:.0f}分サークルに見えません。"
+            f"お留守番中ですが、{self.owner}姿が{start}から約{minutes:.0f}分サークルに見えません。"
             "脱走していないか確かめてください。"
         )
         return self._display(message, path="/presence")
 
     def send_return(self, minutes: float) -> bool:
-        """外出中に知らせた不在のあと、サークルに戻ったことを知らせる。"""
+        """お留守番中に知らせた不在のあと、サークルに戻ったことを知らせる。"""
         return self._display(
             f"{self.owner}姿がサークルに戻りました。約{minutes:.0f}分見えませんでした。",
             path="/presence",
