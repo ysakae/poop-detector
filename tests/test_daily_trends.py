@@ -281,12 +281,11 @@ def test_gather_does_not_read_each_minute(tmp_path, monkeypatch):
 
 
 def test_trend_watch_skips_right_after_outing(tmp_path, monkeypatch):
-    """昨日かおとといに一緒にお出かけの時間があれば、犬がいなかっただけなので知らせない。"""
+    """昨日に一緒にお出かけの時間があれば、犬がいなかっただけなので知らせない。"""
     from contextlib import nullcontext
 
     from poop_detector.commands.context import CommandContext, trend_watch
     from poop_detector.config import Config
-    from poop_detector.records.outings import Outings
     from poop_detector.timezones import local_today
 
     store = Store(tmp_path)
@@ -299,10 +298,69 @@ def test_trend_watch_skips_right_after_outing(tmp_path, monkeypatch):
         return nullcontext()
 
     monkeypatch.setattr("poop_detector.features.watchdog.watching", watching)
-    outings = Outings(store.database)
-    outings.start("母", None)
-    outings.end("母")
+    yesterday = today - timedelta(days=1)
+    add_outing(store.database, local(yesterday, 10), local(yesterday, 16))
     notifier = Notifier()
     with trend_watch(CommandContext(Config(data_dir=str(tmp_path))), notifier):
         pass
     assert notifier.sent == []
+
+
+def add_outing(database, start, end):
+    """時刻を指定して、一緒にお出かけの区間を入れる（start・end はタイムゾーン付き）。"""
+    with database.connect() as db:
+        db.execute(
+            "INSERT INTO outings (id, started_at, ended_at) VALUES (?, ?, ?)",
+            (start.isoformat(), start.isoformat(), end.isoformat() if end else None),
+        )
+
+
+def test_gather_leaves_outing_days_empty(tmp_path):
+    """犬が家にいなかった日は、回数が0ではなく値なしにする（いつもの値にも数えない）。"""
+    store = Store(tmp_path)
+    days = [DAY - timedelta(days=i) for i in range(0, 5)]
+    add_daily_records(store, days, lambda day: 3)
+    # 前日の夕方から当日の昼まで。日をまたいだ2日とも外す。
+    add_outing(
+        store.database, local(DAY - timedelta(days=2), 18), local(DAY - timedelta(days=1), 12)
+    )
+    result = gather(tmp_path, store, DAY - timedelta(days=4), DAY)
+    assert result[DAY - timedelta(days=1)] == dict.fromkeys(METRICS)
+    assert result[DAY - timedelta(days=2)] == dict.fromkeys(METRICS)
+    assert result[DAY - timedelta(days=3)]["urine"] == 3
+    assert result[DAY]["urine"] == 3
+
+
+def test_outing_days_are_not_unusual(tmp_path):
+    """お出かけの日の少ない回数を、いつもと違うとしない。"""
+    store = Store(tmp_path)
+    days = [DAY - timedelta(days=i) for i in range(0, 17)]
+    add_daily_records(store, days, lambda day: 0 if day == DAY else 6)
+    add_outing(store.database, local(DAY, 8), None)
+    result = gather(tmp_path, store, DAY - timedelta(days=16), DAY)
+    assert unusual(result, DAY) == []
+
+
+def test_ongoing_outing_covers_today(tmp_path):
+    from poop_detector.records.outings import Outings
+
+    store = Store(tmp_path)
+    add_outing(store.database, local(DAY - timedelta(days=3), 9), None)
+    assert Outings(store.database).days(DAY - timedelta(days=5), DAY) == {
+        DAY - timedelta(days=offset) for offset in range(4)
+    }
+
+
+def test_trends_page_marks_outing_days(gui):
+    from support import exchange, login
+
+    from poop_detector.timezones import local_today
+
+    server, store, _ = gui
+    yesterday = local_today() - timedelta(days=1)
+    add_outing(store.database, local(yesterday, 9), local(yesterday, 18))
+    cookie = login(server, role="member")
+    _, _, body = exchange(server, "GET", "/trends", headers=cookie, auth=False)
+    html = body.decode()
+    assert f"{yesterday:%m/%d}<small>（お出かけ）</small>" in html
+    assert html.count("（お出かけ）") == 1

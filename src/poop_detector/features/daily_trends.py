@@ -3,6 +3,7 @@
 いつもの値は、その日より前の USUAL_DAYS 日のうち値のある日の中央値と、散らばり
 （中央絶対偏差を標準偏差の目安に直した値。小さすぎるときは指標ごとの下限か、中央値の
 SPREAD_RATIO 倍）から決める。値のある日が MIN_DAYS 日に満たないうちは判断しない。
+一緒にお出かけの日（records.outings）は犬が家にいないので、すべての指標を値なしにする。
 獣医師の診断の代わりではなく、記録を見返すきっかけを示すだけ。
 """
 
@@ -17,6 +18,7 @@ from typing import Literal, Protocol, TypeAlias
 
 from ..records.database import Database
 from ..records.events import Store, utcnow
+from ..records.outings import Outings
 from .sleep_store import SleepStore
 
 USUAL_DAYS = 14
@@ -123,6 +125,10 @@ def gather(root: str | Path, store: Store, first: date, last: date) -> dict[date
                 values[metric] = (values[metric] or 0) + 1
     _sleep(SleepStore(store.database), first, last, result)
     _moves(Path(root) / "activity.sqlite3", first, last, result)
+    # 一緒にお出かけの日は犬が家にいないので、回数の0も観測の不足も値なしにする。
+    # その日を判断せず、いつもの値にも数えない。
+    for day in Outings(store.database).days(first, last):
+        result[day] = dict.fromkeys(METRICS)
     return result
 
 

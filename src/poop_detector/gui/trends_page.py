@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
 from ..features.daily_trends import DIRECTIONS, METRICS, USUAL_DAYS, DayValues, gather, unusual
+from ..records.outings import Outings
 from ..timezones import local_today
 
 if TYPE_CHECKING:
@@ -23,10 +24,11 @@ class Cell:
 
 @dataclass(frozen=True)
 class TrendRow:
-    """表の1行（1日分）。"""
+    """表の1行（1日分）。outing は一緒にお出かけと重なった日（値はすべて「—」）。"""
 
     day: date
     cells: list[Cell]
+    outing: bool = False
 
 
 def value_text(metric: str, value: float | None) -> str:
@@ -38,17 +40,21 @@ def value_text(metric: str, value: float | None) -> str:
     return f"{round(value)}{METRICS[metric].unit}"
 
 
-def _row(days: dict[date, DayValues], day: date) -> TrendRow:
+def _row(days: dict[date, DayValues], day: date, outing: bool) -> TrendRow:
     flags = {item.metric: DIRECTIONS[item.direction] for item in unusual(days, day)}
     cells = [Cell(value_text(m, days[day].get(m)), flags.get(m, "")) for m in METRICS]
-    return TrendRow(day, cells)
+    return TrendRow(day, cells, outing)
 
 
 def trend_rows(app: "GuiApp", last: date) -> list[TrendRow]:
     """last から SHOWN_DAYS 日さかのぼった行を、新しい順に返す。"""
     start = last - timedelta(days=SHOWN_DAYS - 1)
     days = gather(app.root, app.store, start - timedelta(days=USUAL_DAYS), last)
-    return [_row(days, last - timedelta(days=i)) for i in range(SHOWN_DAYS)]
+    outings = Outings(app.store.database).days(start, last)
+    return [
+        _row(days, day, day in outings)
+        for day in (last - timedelta(days=i) for i in range(SHOWN_DAYS))
+    ]
 
 
 def yesterday_notes(app: "GuiApp") -> list[str]:

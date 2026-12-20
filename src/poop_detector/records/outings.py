@@ -6,7 +6,7 @@
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from uuid import uuid4
 
 from .away_periods import set_away
@@ -106,6 +106,24 @@ class Outings:
                 (end.isoformat(),),
             ).fetchall()
         return [o for o in map(_outing, rows) if o.overlaps(start, end)]
+
+    def days(self, first: date, last: date) -> set[date]:
+        """first から last のローカルの日のうち、一部でもお出かけの区間と重なる日。
+
+        日ごとの集計（features.daily_trends・features.night）が、犬のいなかった日を値なしにする。
+        """
+        start = datetime.combine(first, time.min).astimezone()
+        end = datetime.combine(last + timedelta(days=1), time.min).astimezone()
+        found = set()
+        for outing in self.between(start, end):
+            day = max(first, outing.started_at.astimezone().date())
+            while day <= last:
+                begin = datetime.combine(day, time.min).astimezone()
+                if not outing.overlaps(begin, begin + timedelta(days=1)):
+                    break
+                found.add(day)
+                day += timedelta(days=1)
+        return found
 
     def overdue(self, now: datetime) -> Outing | None:
         """帰宅予定日を過ぎてもお出かけのままで、まだ知らせていない区間。now はタイムゾーン付き。"""

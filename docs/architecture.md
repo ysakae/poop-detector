@@ -105,7 +105,7 @@ GUI は `poop-detector gui` で単独起動できます。`poop-detector run --g
 
 新しい機能は `monitor(..., extensions=[...])` に渡せば、`Monitor` を変えずに足せます。
 
-一緒にお出かけ（`records.outings`）の間は、`commands/run.watch` の `before_align` で `features/outing.OutingPause` が True を返し、トレー交換と同じく位置合わせ・差分・拡張の呼び出しを止めて、録画を保守中（`ClipCollector.set_maintenance`）にします。カメラは読み続け、ライブ映像とハートビート（`LivePreview.pulse`）は保ちます。拡張が呼ばれないので、カメラの見張りも `PAUSE_SECONDS` で数え直します。再開したら睡眠の連続を `interrupt` で切ります。お出かけの状態は `OutingSwitch` が `CHECK_SECONDS` ごとに台帳から読み直し、鳴き声の記録（`VocalRecorder` の `paused`）と共有します。GUI のサーバーの見張りのうち、監視の停止・いつもとの違い・夜間のまとめは `unless_outing` でお出かけの間は確かめず、いつもとの違いは比べる昨日とおとといにお出かけの時間があれば知らせません。
+一緒にお出かけ（`records.outings`）の間は、`commands/run.watch` の `before_align` で `features/outing.OutingPause` が True を返し、トレー交換と同じく位置合わせ・差分・拡張の呼び出しを止めて、録画を保守中（`ClipCollector.set_maintenance`）にします。カメラは読み続け、ライブ映像とハートビート（`LivePreview.pulse`）は保ちます。拡張が呼ばれないので、カメラの見張りも `PAUSE_SECONDS` で数え直します。再開したら睡眠の連続を `interrupt` で切ります。お出かけの状態は `OutingSwitch` が `CHECK_SECONDS` ごとに台帳から読み直し、鳴き声の記録（`VocalRecorder` の `paused`）と共有します。GUI のサーバーの見張りのうち、監視の停止・いつもとの違い・夜間のまとめは `unless_outing` でお出かけの間は確かめません。
 
 ## 睡眠の記録の在室の判断（`features/sleep_motion.py`・`features/sleep.py`）
 
@@ -208,7 +208,7 @@ OpenCV のネットはスレッド間で共有しないので、`ClipScreener` �
 
 ## いつもとの違い（`features/daily_trends.py`）
 
-日ごとの移動（行動マップのマス目の通過回数を、観測できた時間から1日分に直す）・睡眠の時間（1日の80%以上を観測できた日）・排便と排尿の回数（確定記録）を `gather` が集めます。行動マップのデータベースがなければ作りません。`deviation` は、その日より前の `USUAL_DAYS`（14日）のうち値のある日の中央値と、散らばり（中央絶対偏差の `MAD_SCALE` 倍・指標ごとの下限・中央値の `SPREAD_RATIO` 倍の大きいほう）から外れの度合いを求め、`THRESHOLD` を超えた日に印を付けます。値のある日が `MIN_DAYS` に満たないうちは判断しません。
+日ごとの移動（行動マップのマス目の通過回数を、観測できた時間から1日分に直す）・睡眠の時間（1日の80%以上を観測できた日）・排便と排尿の回数（確定記録）を `gather` が集めます。行動マップのデータベースがなければ作りません。`deviation` は、その日より前の `USUAL_DAYS`（14日）のうち値のある日の中央値と、散らばり（中央絶対偏差の `MAD_SCALE` 倍・指標ごとの下限・中央値の `SPREAD_RATIO` 倍の大きいほう）から外れの度合いを求め、`THRESHOLD` を超えた日に印を付けます。値のある日が `MIN_DAYS` に満たないうちは判断しません。一緒にお出かけと一部でも重なった日（`Outings.days`）は、`gather` がすべての指標を値なしにするので、その日を判断せず、いつもの値にも数えません。夜間のまとめの `sleep_deviation` も、お出かけと重なった夜を値なしにします。
 
 知らせるのは GUI のサーバーです（`commands/context.trend_watch`。`gui` と `run --gui` で、監視の停止の見張りと同じ通知先を使う）。`TREND_CHECK_SECONDS` ごとに、昨日とおとといが同じ指標・同じ向きに外れていれば `ToiletNotifier.send_trend` で一度だけ知らせ、`trend_notices` に残します。送れなかったときは残さず、次の確認でまた試します。画面は `gui/trends_page.py`・`gui/trends_routes.py`（`/trends`）です。
 
