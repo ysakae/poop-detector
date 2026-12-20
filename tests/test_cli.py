@@ -549,7 +549,10 @@ def test_run_with_audio_starts_the_audio_recording(cli_env, monkeypatch):
     use_camera(cli_env, register_scene(cli_env))
     started = []
 
-    def audio_recording(context, source, notifier):
+    def audio_recording(context, source, notifier, paused=None):
+        # お出かけの間は鳴き声を記録しないよう、状態を確かめる関数を渡す。
+        assert paused is not None
+        assert paused() is False
         started.append(source)
         return nullcontext()
 

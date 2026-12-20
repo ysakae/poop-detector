@@ -68,6 +68,20 @@
 {% if value %}<time datetime="{{ value.iso }}" title="{{ value.full }}">{{ value.clock if clock else value.text }}</time>{% endif %}
 {%- endmacro %}
 
+{#- 「一緒にお出かけ」の切り替え。outing はお出かけ中なら pages.OutingView、なければ none。 -#}
+{% macro outing_toggle(outing, token, today) -%}
+{% if outing %}<form method="post" action="/outing" class="away-toggle">{{ csrf_field(token) }}
+<p>{{ chip("一緒にお出かけ中", "warn") }}</p><button class="secondary" name="outing" value="0">帰宅した</button>
+<p class="note away-help">{% if outing.since %}{{ when(outing.since) }} から。{% endif %}{% if outing.planned_return %}帰宅予定は{{ outing.planned_return }}{% if outing.overdue %}（過ぎています）{% endif %}。{% endif %}録画・自動判定・記録と通知を止め、ライブ映像だけを続けています。</p>
+</form>
+{% else %}<details class="clip-more outing-start"><summary>一緒にお出かけ</summary>
+<form method="post" action="/outing">{{ csrf_field(token) }}<input type="hidden" name="outing" value="1">
+<p class="note">犬も家にいない間（一緒の旅行や日帰りのお出かけ、ペットホテルに預けるときなど）、録画・自動判定・記録と通知を止めます。ライブ映像は見られます。</p>
+<p><label>帰宅予定日（任意）<input type="date" name="return" min="{{ today }}"></label></p>
+<button class="secondary">お出かけを始める</button>
+</form></details>{% endif %}
+{%- endmacro %}
+
 {#- 「お留守番」の切り替え。back は押したあとに戻る画面。 -#}
 {% macro away_toggle(away, token, back="/", show_home=false, filters=none) -%}
 <form method="post" action="/away" class="away-toggle">{{ csrf_field(token) }}<input type="hidden" name="back" value="{{ back }}">

@@ -11,6 +11,7 @@ from ..records.care import CareEntry, feeding_text, format_grams, last_feeding, 
 from ..records.care import entries as care_entries
 from ..records.events import EXCRETION_TYPES, RECORD_LOCATIONS, EventRow, Store
 from ..records.feeding_plans import plans_for_day
+from ..records.outings import Outing
 from ..records.record_stats import summarize_records
 from ..timezones import local_now, local_today, parse_local, timezone_label, to_local
 from ..video.clip_storage import DEFAULT_DISK_MIB
@@ -293,6 +294,24 @@ def _last_care(store: Store, today: date) -> list[LastCare]:
     return result
 
 
+@dataclass(frozen=True)
+class OutingView:
+    """ホームに出す、一緒にお出かけの状態。"""
+
+    since: ListTime | None
+    planned_return: str | None
+    overdue: bool
+
+
+def outing_view(outing: Outing) -> OutingView:
+    planned = outing.planned_return
+    return OutingView(
+        list_time(outing.started_at.isoformat()),
+        f"{planned.month}月{planned.day}日" if planned else None,
+        planned is not None and planned < local_today(),
+    )
+
+
 def render_home(
     store: Store,
     disk_mb: float = DEFAULT_DISK_MIB,
@@ -306,6 +325,7 @@ def render_home(
     floor_pending: int = 0,
     trend_notes: Sequence[str] = (),
     away: bool = False,
+    outing: Outing | None = None,
     absent_since: str | None = None,
     digest_id: str | None = None,
     night: date | None = None,
@@ -353,7 +373,9 @@ def render_home(
         sheet=sheet,
         floor_pending=floor_pending,
         trend_notes=list(trend_notes),
+        today_iso=today.isoformat(),
         away=away,
+        outing=outing_view(outing) if outing is not None else None,
         digest_id=digest_id,
         night=night,
         live_h264=live_h264,

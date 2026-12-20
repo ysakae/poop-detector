@@ -183,6 +183,14 @@ class ToiletNotifier:
         )
         return self._display(message, path="/")
 
+    def send_outing_reminder(self, planned: date) -> bool:
+        """帰宅予定日を過ぎても一緒にお出かけのままであることを知らせる（戻し忘れの確認）。"""
+        message = (
+            f"帰宅予定日（{planned.month}月{planned.day}日）を過ぎましたが、一緒にお出かけのままで、"
+            "監視と録画を止めています。帰宅していたら、ホームで「帰宅した」を押してください。"
+        )
+        return self._display(message, path="/")
+
     def send_night_summary(self, night: date, asleep_minutes: int, awakenings: int) -> bool:
         """朝に、昨夜寝ていた時間と起きた回数を知らせる（睡眠の記録からの目安）。"""
         hours, rest = divmod(asleep_minutes, 60)
