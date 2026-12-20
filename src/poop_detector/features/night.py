@@ -13,6 +13,7 @@ from typing import Protocol
 
 from ..records.database import Database
 from ..records.events import Store, utcnow
+from ..records.outings import Outings
 from .daily_trends import USUAL_DAYS, Deviation, deviation
 from .sleep_store import MinuteRecord, SleepState, SleepStore
 
@@ -132,11 +133,20 @@ def night_summary(store: Store, night: date, hours: str) -> SleepSummary:
 
 
 def sleep_deviation(store: Store, night: date, hours: str) -> Deviation | None:
-    """その夜の寝ていた時間が、前の USUAL_DAYS 夜のいつもの値から外れていれば返す。"""
+    """その夜の寝ていた時間が、前の USUAL_DAYS 夜のいつもの値から外れていれば返す。
+
+    一緒にお出かけと重なった夜は犬が家にいないので、値なしにする。
+    """
     values: dict[date, float | None] = {}
+    outings = Outings(store.database).between(
+        night_window(night - timedelta(days=USUAL_DAYS), hours)[0], night_window(night, hours)[1]
+    )
     for offset in range(USUAL_DAYS + 1):
         day = night - timedelta(days=offset)
         begin, finish = night_window(day, hours)
+        if any(outing.overlaps(begin, finish) for outing in outings):
+            values[day] = None
+            continue
         summary = night_summary(store, day, hours)
         window = (finish - begin).total_seconds() / 60
         enough = summary.observed_minutes >= NIGHT_COVERAGE * window

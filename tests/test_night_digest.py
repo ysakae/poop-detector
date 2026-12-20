@@ -315,3 +315,30 @@ def test_night_timelapse_folder_is_accepted(tmp_path):
     assert snapshots.folder(night_id(NIGHT)).name == "night-20261122"
     with pytest.raises(KeyError):
         snapshots.folder("night-2026112")
+
+
+def test_sleep_deviation_skips_outing_nights(tmp_path, monkeypatch):
+    """一緒にお出かけと重なった夜は、判断せず、いつもの値にも数えない。"""
+    from poop_detector.features import night as night_module
+    from poop_detector.features.night import SleepSummary
+
+    store = Store(tmp_path)
+
+    def summary(_store, day, _hours):
+        # お出かけの夜だけ、寝ていた時間が極端に短い（家にいなかった）。
+        asleep = 30 if day in (NIGHT, NIGHT - timedelta(days=3)) else 480
+        return SleepSummary(asleep, 540, 1, asleep)
+
+    monkeypatch.setattr(night_module, "night_summary", summary)
+    assert sleep_deviation(store, NIGHT, HOURS) is not None
+    with store.database.connect() as db:
+        for day in (NIGHT, NIGHT - timedelta(days=3)):
+            db.execute(
+                "INSERT INTO outings (id, started_at, ended_at) VALUES (?, ?, ?)",
+                (
+                    str(day),
+                    local(day, 23).isoformat(),
+                    local(day + timedelta(days=1), 6).isoformat(),
+                ),
+            )
+    assert sleep_deviation(store, NIGHT, HOURS) is None

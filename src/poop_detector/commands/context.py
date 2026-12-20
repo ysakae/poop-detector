@@ -6,7 +6,7 @@ import platform
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import timedelta
 from functools import cached_property
 from pathlib import Path
 
@@ -174,19 +174,14 @@ def trend_watch(context: CommandContext, notifier: ToiletNotifier) -> Iterator[N
     from ..features.daily_trends import USUAL_DAYS, TrendNotices, gather
     from ..features.watchdog import watching
     from ..records.events import Store
-    from ..records.outings import Outings
-    from ..timezones import local_now, local_today
+    from ..timezones import local_today
 
     store = Store(context.root)
     notices = TrendNotices(store.database)
-    outings = Outings(store.database)
 
     def check() -> None:
+        # 一緒にお出かけの日は gather が値なしにするので、昨日かおとといなら知らせない。
         today = local_today()
-        # 比べる昨日とおとといに一緒にお出かけの日があれば、犬がいなかっただけなので知らせない。
-        since = datetime.combine(today - timedelta(days=2), datetime.min.time()).astimezone()
-        if outings.between(since, local_now()):
-            return
         days = gather(context.root, store, today - timedelta(days=USUAL_DAYS + 2), today)
         notices.notify(days, today, notifier)
 
