@@ -188,14 +188,19 @@ class VocalRecorder:
         *,
         classifier: VocalClassifier | None = None,
         root: Path | None = None,
+        paused: Callable[[], bool] | None = None,
     ) -> None:
         self.episodes, self.away, self.notifier = episodes, away, notifier
+        # 一緒にお出かけの間（features.outing）は犬がいないので、区間を記録しない。
+        self.paused = paused
         self.notify_seconds = config.audio_notify_seconds
         self.keep_days = config.audio_keep_days
         self.classifier, self.root = classifier, root
         self.notified_at: datetime | None = None
 
     def record(self, episode: Episode) -> None:
+        if self.paused is not None and self.paused():
+            return
         score, label = self._classify(episode)
         identifier = self.episodes.add(
             episode.started_at,

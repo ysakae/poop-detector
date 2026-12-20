@@ -31,6 +31,7 @@ GUI は `poop-detector gui` で単独起動できます。`poop-detector run --g
   - `features.daily_trends.TrendNotices`：いつもと違う日が続いたことを知らせた（日, 指標）（`trend_notices`）
   - `records.absences.Absences`・`AwayMode`：犬がサークルにいなかった区間と人のラベル（`absences`）、「お留守番」の切り替え（`away_mode`）
   - `records.away_periods.AwayPeriods`：お留守番の区間（`away_periods`）。お留守番の切り替え（`AwayMode.set_away`）が同じトランザクションで始め、閉じる。押し忘れを知らせたら `reminded_at` を残す（`features/away_reminder.py`、GUI のサーバーの見張り `commands/context.away_reminder_watch`）。在宅に戻したときは `gui/presence_routes.notify_return` が、押した人以外で `users.push_household` を選んだ家族に Web Push で知らせる
+  - `records.outings.Outings`：家族が犬と一緒に家を空けていた区間（一緒にお出かけ。`outings`、版52）。続いている区間は部分一意インデックスで1つまで。始めると同じトランザクションでお留守番を閉じ（`away_periods.set_away`）、お出かけの間は `AwayMode.set_away` がお留守番を断る（`OutingActiveError`）。帰宅予定日（ローカルの日付）を過ぎたら `features/outing.OutingReminder` が一度だけ知らせ、`reminded_at` を残す
   - `records.vocal_episodes.VocalEpisodes`：犬が鳴いていた区間（`vocal_episodes`。時刻・長さ・最大の音量だけで、音声は保存しない）
   - `records.digest_summaries.DigestSummaries`：留守中のまとめの判定器による要約（`digest_summaries`。お留守番の区間ごとに1行）
   - `video.clips.ClipStore`：動画の保存要求と状態
@@ -103,6 +104,8 @@ GUI は `poop-detector gui` で単独起動できます。`poop-detector run --g
 | `CameraWatchdogExtension` | `watchdog.enabled`（既定で有効） | 位置合わせ前の映像が届かない時間を数え、カメラの不調として知らせる（`features/watchdog.py`） |
 
 新しい機能は `monitor(..., extensions=[...])` に渡せば、`Monitor` を変えずに足せます。
+
+一緒にお出かけ（`records.outings`）の間は、`commands/run.watch` の `before_align` で `features/outing.OutingPause` が True を返し、トレー交換と同じく位置合わせ・差分・拡張の呼び出しを止めて、録画を保守中（`ClipCollector.set_maintenance`）にします。カメラは読み続け、ライブ映像とハートビート（`LivePreview.pulse`）は保ちます。拡張が呼ばれないので、カメラの見張りも `PAUSE_SECONDS` で数え直します。再開したら睡眠の連続を `interrupt` で切ります。お出かけの状態は `OutingSwitch` が `CHECK_SECONDS` ごとに台帳から読み直し、鳴き声の記録（`VocalRecorder` の `paused`）と共有します。GUI のサーバーの見張りのうち、監視の停止・いつもとの違い・夜間のまとめは `unless_outing` でお出かけの間は確かめず、いつもとの違いは比べる昨日とおとといにお出かけの時間があれば知らせません。
 
 ## 睡眠の記録の在室の判断（`features/sleep_motion.py`・`features/sleep.py`）
 

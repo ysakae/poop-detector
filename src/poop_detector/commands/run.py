@@ -19,11 +19,13 @@ from ..features.monitoring import (
     dog_observer_from_config,
     standard_extensions,
 )
+from ..features.outing import OutingPause, OutingSwitch
 from ..features.sleep import SleepRecorder, sleep_recorder
 from ..features.tray_registration import TrayRegistration, TrayScene
 from ..frames import Frame
 from ..gui.server import background_gui
 from ..records.database import events_database
+from ..records.outings import Outings
 from ..video.judge_source import startup_judge
 from ..video.recording import ClipCollector
 from ..web_address import WebOptions
@@ -342,8 +344,9 @@ def watch(
                 )
             )
         watchdog = camera_watchdog(context, notifier)
+        outing = OutingSwitch(Outings(events_database(context.root)))
         if config.audio_enabled:
-            stack.enter_context(audio_recording(context, source, notifier))
+            stack.enter_context(audio_recording(context, source, notifier, outing.active))
         live = stack.enter_context(LatestCamera(open_camera(source, config), on_frame))
         live.wait_ready(config.timeout_ms / 1000 + 1)
 
@@ -369,10 +372,12 @@ def watch(
         exchange = _TrayExchange(
             registration, scenes, scene_extensions, collector, config.track_tray_enabled, sleep
         )
+        pause = OutingPause(outing, collector, sleep)
 
         def before_align(engine: Monitor, frame: Frame | None) -> bool:
+            # お出かけの間もハートビートは書き、GUI の見張りが監視の停止と取り違えないようにする。
             preview.pulse(engine.camera.healthy)
-            return exchange.before_align(engine, frame)
+            return pause.before_align() or exchange.before_align(engine, frame)
 
         monitor = Monitor(
             live,
@@ -399,7 +404,10 @@ def watch(
 
 
 def audio_recording(
-    context: CommandContext, source: str, notifier: "ToiletNotifier"
+    context: CommandContext,
+    source: str,
+    notifier: "ToiletNotifier",
+    paused: Callable[[], bool] | None = None,
 ) -> AbstractContextManager[None]:
     """カメラの音声から鳴いていた区間を記録する（--audio）。
 
@@ -430,6 +438,7 @@ def audio_recording(
         config,
         classifier=classifier,
         root=context.root,
+        paused=paused,
     )
     return audio_watch(source, recorder, config.audio_threshold_db)
 

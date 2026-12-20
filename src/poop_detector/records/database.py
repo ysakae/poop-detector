@@ -978,6 +978,28 @@ def migrate_to_v51(db: sqlite3.Connection) -> None:
         db.execute(f"ALTER TABLE pet_profile ADD COLUMN {column}")
 
 
+def migrate_to_v52(db: sqlite3.Connection) -> None:
+    """家族が犬と一緒に家を空けていた区間（一緒にお出かけ）を記録する表を追加する。
+
+    続いている区間は1つまで（部分一意インデックス）。帰宅予定日はローカルの日付で持つ。
+    """
+    db.execute(
+        """CREATE TABLE outings (
+            id TEXT PRIMARY KEY,
+            started_at TEXT NOT NULL,
+            ended_at TEXT,
+            planned_return TEXT,
+            started_by TEXT NOT NULL DEFAULT '',
+            ended_by TEXT NOT NULL DEFAULT '',
+            reminded_at TEXT
+        )"""
+    )
+    db.execute("CREATE INDEX outings_by_start ON outings(started_at)")
+    db.execute(
+        "CREATE UNIQUE INDEX outings_open ON outings(ifnull(ended_at, '')) WHERE ended_at IS NULL"
+    )
+
+
 # MIGRATIONS[i] は版 i から版 i+1 への移行。末尾に足していく。
 MIGRATIONS: Sequence[Callable[[sqlite3.Connection], None]] = (
     migrate_to_v1,
@@ -1031,6 +1053,7 @@ MIGRATIONS: Sequence[Callable[[sqlite3.Connection], None]] = (
     migrate_to_v49,
     migrate_to_v50,
     migrate_to_v51,
+    migrate_to_v52,
 )
 LATEST_VERSION = len(MIGRATIONS)
 

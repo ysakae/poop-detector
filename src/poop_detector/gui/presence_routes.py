@@ -1,10 +1,12 @@
-"""不在の記録（犬がサークルにいなかった区間）と、「お留守番」の切り替えの画面。"""
+"""不在の記録（犬がサークルにいなかった区間）と、「お留守番」「一緒にお出かけ」の切り替えの画面。"""
 
+from datetime import date
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
 from ..records.absences import ABSENCE_LABELS, Absences, AwayMode
 from ..records.away_periods import AwayPeriods
+from ..records.outings import OutingActiveError, Outings
 from ..web_push import WebPushNotifier, push_subject
 from .list_time import list_time
 from .pages import Query, record_filters
@@ -86,7 +88,11 @@ def set_away(handler: "Handler", form: Form) -> None:
     user = handler.user.name if handler.user is not None else ""
     database = handler.app.store.database
     returning = away == "0" and AwayMode(database).since() is not None
-    AwayMode(database).set_away(away == "1", user)
+    try:
+        AwayMode(database).set_away(away == "1", user)
+    except OutingActiveError:
+        handler.respond(400, "一緒にお出かけ中です。帰宅してからお留守番を始めてください")
+        return
     finished = AwayPeriods(database).latest_finished() if returning else None
     if finished is not None:
         notify_return(handler.app, handler.user, finished.id)
@@ -95,3 +101,25 @@ def set_away(handler: "Handler", form: Form) -> None:
         handler.redirect(f"{PRESENCE_PAGE}?{params}" if params else PRESENCE_PAGE)
     else:
         handler.redirect("/")
+
+
+@post("/outing")
+def set_outing(handler: "Handler", form: Form) -> None:
+    """「一緒にお出かけ」を始めるか終え、ホームへ戻す。帰宅予定日（return）は任意。"""
+    outing = form.fields.get("outing")
+    planned = form.fields.get("return", "").strip()
+    if outing not in ("1", "0"):
+        handler.respond(400, "お出かけを始めるか、帰宅したかを選んでください")
+        return
+    try:
+        planned_return = date.fromisoformat(planned) if planned else None
+    except ValueError:
+        handler.respond(400, "帰宅予定日の形式が正しくありません")
+        return
+    user = handler.user.name if handler.user is not None else ""
+    outings = Outings(handler.app.store.database)
+    if outing == "1":
+        outings.start(user, planned_return)
+    else:
+        outings.end(user)
+    handler.redirect("/")

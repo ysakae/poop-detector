@@ -278,3 +278,31 @@ def test_gather_does_not_read_each_minute(tmp_path, monkeypatch):
 
     monkeypatch.setattr(SleepStore, "minutes", each_minute)
     assert gather(tmp_path, store, DAY, DAY)[DAY]["sleep"] == 600
+
+
+def test_trend_watch_skips_right_after_outing(tmp_path, monkeypatch):
+    """昨日かおとといに一緒にお出かけの時間があれば、犬がいなかっただけなので知らせない。"""
+    from contextlib import nullcontext
+
+    from poop_detector.commands.context import CommandContext, trend_watch
+    from poop_detector.config import Config
+    from poop_detector.records.outings import Outings
+    from poop_detector.timezones import local_today
+
+    store = Store(tmp_path)
+    today = local_today()
+    days = [today - timedelta(days=i) for i in range(1, 18)]
+    add_daily_records(store, days, lambda day: 9 if day >= today - timedelta(days=2) else 3)
+
+    def watching(check, interval):
+        check()
+        return nullcontext()
+
+    monkeypatch.setattr("poop_detector.features.watchdog.watching", watching)
+    outings = Outings(store.database)
+    outings.start("母", None)
+    outings.end("母")
+    notifier = Notifier()
+    with trend_watch(CommandContext(Config(data_dir=str(tmp_path))), notifier):
+        pass
+    assert notifier.sent == []

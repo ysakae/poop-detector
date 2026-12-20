@@ -219,6 +219,7 @@ main>.card{margin-bottom:16px}.card>h2{font-size:16px;margin:0 0 10px;color:var(
 .home-overview .stats{grid-template-columns:repeat(auto-fit,minmax(75px,1fr));gap:8px}
 .home-watch .away-toggle{margin:0}
 .home-watch .away-toggle button{font-size:14px}
+.home-watch .outing-start{margin:0 0 14px}.home-watch .outing-start form{margin-top:10px}
 .home-watch .message{margin:10px 0 0}
 .watch-reports{margin:12px 0 0;padding:0;list-style:none}
 .watch-reports li{border-top:1px solid var(--border)}

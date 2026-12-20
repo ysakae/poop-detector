@@ -85,3 +85,18 @@ def switch(db: sqlite3.Connection, away: bool, user: str) -> None:
             "UPDATE away_periods SET ended_at=?, ended_by=? WHERE id=?",
             (utcnow(), user, current.id),
         )
+
+
+def set_away(db: sqlite3.Connection, away: bool, user: str) -> None:
+    """お留守番の状態（away_mode）と区間（away_periods）を、呼び出し元のトランザクションで切り替える。"""
+    row = db.execute("SELECT away_since FROM away_mode WHERE id = 1").fetchone()
+    if (row is not None and bool(row[0])) == away:
+        # 押し直しでは、お留守番の始まりの時刻を変えない。
+        return
+    switch(db, away, user)
+    db.execute(
+        "INSERT INTO away_mode (id, away_since, changed_by) VALUES (1, ?, ?) "
+        "ON CONFLICT(id) DO UPDATE SET away_since=excluded.away_since, "
+        "changed_by=excluded.changed_by",
+        (utcnow() if away else None, user),
+    )

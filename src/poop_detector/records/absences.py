@@ -5,9 +5,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import uuid4
 
-from .away_periods import switch
+from .away_periods import set_away
 from .database import Database
 from .events import utcnow
+from .outings import OutingActiveError, open_outing
 
 # 不在の区間に人が付けるラベル。
 ABSENCE_LABELS = {
@@ -110,15 +111,11 @@ class AwayMode:
         return datetime.fromisoformat(row[0]) if row and row[0] else None
 
     def set_away(self, away: bool, user: str = "") -> None:
-        """お留守番を切り替える。お留守番の区間（away_periods）も同じトランザクションで更新する。"""
+        """お留守番を切り替える。お留守番の区間（away_periods）も同じトランザクションで更新する。
+
+        一緒にお出かけの間は犬が家にいないので、お留守番を始めようとすると OutingActiveError。
+        """
         with self.database.connect() as db:
-            if (self._since(db) is not None) == away:
-                # 押し直しでは、お留守番中の始まりの時刻を変えない。
-                return
-            switch(db, away, user)
-            db.execute(
-                "INSERT INTO away_mode (id, away_since, changed_by) VALUES (1, ?, ?) "
-                "ON CONFLICT(id) DO UPDATE SET away_since=excluded.away_since, "
-                "changed_by=excluded.changed_by",
-                (utcnow() if away else None, user),
-            )
+            if away and open_outing(db) is not None:
+                raise OutingActiveError
+            set_away(db, away, user)

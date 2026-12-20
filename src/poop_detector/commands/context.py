@@ -6,7 +6,7 @@ import platform
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import cached_property
 from pathlib import Path
 
@@ -160,7 +160,8 @@ def monitor_watchdog(context: CommandContext, notifier: ToiletNotifier) -> Itera
     from ..features.watchdog import MonitorWatchdog, watching
 
     tracker = outage_tracker(context, "monitor", notifier)
-    with watching(MonitorWatchdog(LivePreview(context.root), tracker).check):
+    check = MonitorWatchdog(LivePreview(context.root), tracker).check
+    with watching(_unless_outing(context, check)):
         yield
 
 
@@ -173,17 +174,23 @@ def trend_watch(context: CommandContext, notifier: ToiletNotifier) -> Iterator[N
     from ..features.daily_trends import USUAL_DAYS, TrendNotices, gather
     from ..features.watchdog import watching
     from ..records.events import Store
-    from ..timezones import local_today
+    from ..records.outings import Outings
+    from ..timezones import local_now, local_today
 
     store = Store(context.root)
     notices = TrendNotices(store.database)
+    outings = Outings(store.database)
 
     def check() -> None:
         today = local_today()
+        # 比べる昨日とおとといに一緒にお出かけの日があれば、犬がいなかっただけなので知らせない。
+        since = datetime.combine(today - timedelta(days=2), datetime.min.time()).astimezone()
+        if outings.between(since, local_now()):
+            return
         days = gather(context.root, store, today - timedelta(days=USUAL_DAYS + 2), today)
         notices.notify(days, today, notifier)
 
-    with watching(check, TREND_CHECK_SECONDS):
+    with watching(_unless_outing(context, check), TREND_CHECK_SECONDS):
         yield
 
 
@@ -222,8 +229,29 @@ def night_watch(context: CommandContext, notifier: ToiletNotifier) -> Iterator[N
     def check() -> None:
         notices.notify(store, config.night_hours, local_now(), notifier)
 
-    with watching(check, AWAY_REMINDER_SECONDS):
+    with watching(_unless_outing(context, check), AWAY_REMINDER_SECONDS):
         yield
+
+
+@contextmanager
+def outing_reminder_watch(context: CommandContext, notifier: ToiletNotifier) -> Iterator[None]:
+    """GUI のサーバーの間、帰宅予定日を過ぎても一緒にお出かけのままでないかを確かめる。"""
+    from ..features.outing import OutingReminder
+    from ..features.watchdog import watching
+    from ..records.outings import Outings
+    from ..timezones import local_now
+
+    reminder = OutingReminder(Outings(events_database(context.root)), notifier)
+    with watching(lambda: reminder.check(local_now()), AWAY_REMINDER_SECONDS):
+        yield
+
+
+def _unless_outing(context: CommandContext, check: Callable[[], None]) -> Callable[[], None]:
+    """一緒にお出かけの間は、見張りの check を呼ばない（features.outing.unless_outing）。"""
+    from ..features.outing import unless_outing
+    from ..records.outings import Outings
+
+    return unless_outing(Outings(events_database(context.root)), check)
 
 
 @contextmanager
@@ -344,4 +372,5 @@ def gui_background_tasks(context: CommandContext, notifier: ToiletNotifier) -> I
         stack.enter_context(digest_summary_watch(context))
         stack.enter_context(away_reminder_watch(context, notifier))
         stack.enter_context(night_watch(context, notifier))
+        stack.enter_context(outing_reminder_watch(context, notifier))
         yield

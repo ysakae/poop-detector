@@ -23,6 +23,7 @@ from ..records.absences import Absences, AwayMode
 from ..records.away_periods import AwayPeriods
 from ..records.events import EXCRETION_LOCATIONS, EXCRETION_TYPES, EventRow
 from ..records.floor_objects import FloorObjects
+from ..records.outings import Outings
 from ..timezones import local_now
 from ..video.clips import CLIP_LABELS
 from ..video.thumbnails import ensure_thumbnail
@@ -177,6 +178,7 @@ def home_page(handler: "Handler", _query: Query) -> None:
     floor = FloorObjects(app.store.database, app.root).pending_count()
     trends = [] if app.manual_only else yesterday_notes(app)
     away = AwayMode(app.store.database).since() is not None
+    outing = Outings(app.store.database).current()
     from . import night_routes  # night_routes は routes を読むので、ここで読む
 
     night = None if app.manual_only else night_routes.home_night(app)
@@ -201,6 +203,7 @@ def home_page(handler: "Handler", _query: Query) -> None:
             floor_pending=floor,
             trend_notes=trends,
             away=away,
+            outing=outing,
             night=night,
             live_h264=app.h264 is not None,
             digest_id=finished.id if recent and finished is not None else None,
