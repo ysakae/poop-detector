@@ -32,6 +32,7 @@ from ..video.plan_usage import PlanUsageBoard, QuotaWindow
 from ..video.providers import PROVIDER_NAMES
 from ..video.review_status import ReviewStatus, review_status
 from .clip_pages import CONDITION_TAG_LABELS
+from .judge_status import refresh_app
 from .pages import Query, local_time, message_page
 from .routes import Form, audit, first, get, post
 from .templating import render_template
@@ -366,6 +367,8 @@ def _render(
     datasets, unreadable_sets = _datasets(app.root, app.clips)
     now = datetime.now(UTC)
     judge_usage = app.clips.judge_runs.usage(now)
+    # 判定器を直しに来た管理者に、帯を確かめ直した結果を見せる（次の見張りを待たない）。
+    refresh_app(app)
     page = render_template(
         "models.html",
         title=app.title,

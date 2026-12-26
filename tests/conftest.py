@@ -43,6 +43,14 @@ def fake_advice_judge(monkeypatch):
     )
 
 
+@pytest.fixture(autouse=True)
+def no_judge_status_watch(monkeypatch):
+    """GUI の見張りのスレッドが本物の CLI で判定器を確かめないよう、見張りを止める。"""
+    from contextlib import nullcontext
+
+    monkeypatch.setattr("poop_detector.gui.server.judge_status_watch", lambda app: nullcontext())
+
+
 @pytest.fixture
 def gui(tmp_path, request):
     """一時ディレクトリで動くラベル GUI と、イベントを1件入れた記録を用意する。

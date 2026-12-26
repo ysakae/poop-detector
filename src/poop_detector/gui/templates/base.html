@@ -19,6 +19,7 @@
 {%- if frame and frame.management %}{{ menu(frame.management, "管理のメニュー", "sub-menu") }}{% endif -%}
 {%- if frame and frame.management_tabs %}{{ menu(frame.management_tabs, "管理の中の画面", "sub-tabs") }}{% endif -%}
 {%- if frame and frame.section_tabs %}{{ menu(frame.section_tabs, frame.section_label, "sub-tabs") }}{% endif -%}
+{%- if frame and frame.judge_notice %}<p class="judge-notice message message-{{ frame.judge_notice.state }}" role="status">{{ frame.judge_notice.text }}{% if frame.judge_notice.link %} <a href="{{ frame.judge_notice.link }}">判定器とモデルを開く</a>{% endif %}</p>{% endif -%}
 {%- block content %}{% endblock -%}
 </main>
 {%- if frame %}<footer class="site-footer note">poop-detector {{ app_version() }}</footer>{% endif -%}

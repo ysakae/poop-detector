@@ -44,6 +44,7 @@ from .accounts import Accounts
 from .advice_worker import advice_worker
 from .asgi import create_app
 from .feeding_notifications import feeding_reminders
+from .judge_status import JudgeStatusBoard, judge_status_watch
 from .pages import page_title
 from .passkeys import PasskeyAuth
 from .rate_limit import RateLimits
@@ -95,6 +96,8 @@ class GuiApp:
     gemini_credits: GeminiCreditBoard = field(default_factory=GeminiCreditBoard)
     # 判定器が使える状態かの確認（管理 › 判定器とモデル）。しばらく使い回す。
     judge_readiness: JudgeReadiness = field(default_factory=JudgeReadiness)
+    # 直近に確かめた判定器の不調（すべての画面の上の帯）。見張りのスレッドが書き直す。
+    judge_status: JudgeStatusBoard = field(default_factory=JudgeStatusBoard)
     # ホームのライブ映像を H.264 のまま中継する（gui.live_h264）。None なら JPEG だけ。
     h264: H264Relay | None = None
 
@@ -149,6 +152,7 @@ class GuiServer:
                     public_url=self.site.public_url,
                 ),
                 advice_worker(self.app),
+                judge_status_watch(self.app),
             ):
                 self._server.run(sockets=[self.socket])
         finally:

@@ -267,6 +267,7 @@ Starlette（ASGI）のアプリを uvicorn で動かすサーバーで、HTML �
 | `gui/event_video.py` | 確認待ちの検知を画像で確かめるときに添える動画（検知の時刻を含む動画か、直前に終わった動画）と、検知の動画がない理由 |
 | `gui/settings_routes.py` | 管理 › 設定。`config.SETTINGS` の表から入力欄を並べ、確認してから保存する。保存とコメントの保持、直前の設定への復元は最上位の `settings_file.py` |
 | `gui/checks_routes.py` | 管理 › 確認と診断。通知のテスト送信・カメラの確認・診断情報を、CLI と同じ関数で行う |
+| `gui/judge_status.py` | すべての画面の上の判定器の帯。判定器の確認（`JudgeReadiness`）は CLI を起動して数秒かかるので、GUI のサーバーの見張りのスレッド（`judge_status_watch`）が `CHECK_SECONDS` ごとに、主の判定器（使えなければ `review.fallback` の予備）の確認と判定器の停止の記録（`outages` の `judge`）から状態を求め、`GuiApp.judge_status` に置く。共通の枠はそれを読むだけ。判定器とモデルの画面を開いたときにも求め直す |
 | `gui/models_routes.py` | 管理 › 判定器とモデル。判定器の状態と選び直し（設定の書き換えは `settings_file.py`）、監視中の判定の状況（`video/review_status.py`）、比較の結果（`video/benchmark_results.py`）、犬検出モデルの状態（`features/dog_status.py`） |
 | `gui/export_routes.py` | 管理 › 書き出しとバックアップ。確定記録の CSV（`records/export.py`）、印刷用の集計、バックアップの作成（`records/backup.py`）。復元は CLI の `restore` だけで行う |
 | `gui/areas_routes.py`・`gui/snapshots.py` | 管理 › 範囲の登録。範囲ごとに何に使うかを示し、映像の上に描いた多角形で、監視範囲と基準画像・床面・任意のトレー外の範囲を登録する（トレー外の範囲がなければ、トレー外検知は床面を使う）。監視中のトレーの登録し直しはトレー交換（`/manage/areas/tray`、`gui/routes.py`）。画面に見せた映像を ID で預かり、保存に使う |
