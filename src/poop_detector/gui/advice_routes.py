@@ -2,6 +2,7 @@
 
 import base64
 import json
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
@@ -22,13 +23,15 @@ from ..records.advice import (
 from ..records.barcodes import food_of, link_barcode, parse_barcode, unlink_barcode
 from ..records.breeds import BREEDS, SIZE_CLASSES, SIZE_NAMES, find_breed
 from ..records.foods import (
-    MAX_NAME_LENGTH,
     Food,
     Lookup,
     active_foods,
+    dismiss_lookup,
+    needs_attention,
     parse_kcal,
     parse_source_url,
     recent_lookups,
+    registered_keys,
     rename_feedings,
     request_lookup,
     save_food,
@@ -60,6 +63,8 @@ if TYPE_CHECKING:
     from .exchange import Exchange as Handler
 
 FOODS = "/advice/foods"
+# フードの画面で読むカロリー探しの件数（いまの一覧と「これまでに探した結果」を合わせて）。
+HISTORY_LIMIT = 30
 FAILURES = {
     "timeout": "時間切れ",
     "unsupported": "この判定器はウェブ検索に対応していません",
@@ -109,13 +114,14 @@ def _lookup(lookup: Lookup) -> dict[str, object]:
         "id": lookup.id,
         "title": lookup.name or f"バーコード {lookup.barcode}",
         # バーコードで探したときは、見つかった商品名を登録名の下書きにする。
-        "name": lookup.name or lookup.product_name[:MAX_NAME_LENGTH],
+        "name": lookup.draft_name,
         "barcode": lookup.barcode,
         "status": lookup.status,
         "status_text": status,
         "done": done,
         # 商品が分かっていれば、カロリーだけを袋の表示から書き足して登録できる。
-        "draft": done and (lookup.kcal_dk is not None or bool(lookup.product_name)),
+        "draft": lookup.has_draft,
+        "dismissed": lookup.dismissed,
         "product_name": lookup.product_name,
         "maker": lookup.maker,
         "kcal": "" if lookup.kcal_dk is None else format_kcal(lookup.kcal_dk),
@@ -157,9 +163,17 @@ def _lookup_problem(handler: "Handler") -> str | None:
 
 
 def _code_lookup(lookups: list[Lookup], code: str) -> Lookup | None:
-    """このバーコードで頼んだ、いちばん新しいカロリー探し（失敗したものは除く）。"""
+    """このバーコードで頼んだ、いちばん新しいカロリー探し（失敗と「使わない」としたものは除く）。
+
+    「使わない」とした番号を読み直したときは、探し直す。
+    """
     return next(
-        (item for item in lookups if item.barcode == code and item.status != "failed"), None
+        (
+            item
+            for item in lookups
+            if item.barcode == code and item.status != "failed" and not item.dismissed
+        ),
+        None,
     )
 
 
@@ -197,8 +211,11 @@ def _render(
         code = ""
         error = error or str(problem)
     owner = food_of(database, code) if code else None
-    lookups = recent_lookups(database)
+    lookups = recent_lookups(database, HISTORY_LIMIT)
     code_lookup = _code_lookup(lookups, code) if code and owner is None else None
+    codes, names = registered_keys(database)
+    now = datetime.now(UTC)
+    attention = [needs_attention(item, codes, names, now) for item in lookups]
     page = render_template(
         "advice_foods.html",
         title=handler.app.title,
@@ -207,7 +224,8 @@ def _render(
         barcode=barcode,
         code=code,
         owner=next((_food(food) for food in foods if food.id == owner), None),
-        lookups=[_lookup(lookup) for lookup in lookups],
+        lookups=[_lookup(item) for item, keep in zip(lookups, attention, strict=True) if keep],
+        history=[_lookup(item) for item, keep in zip(lookups, attention, strict=True) if not keep],
         code_lookup=_lookup(code_lookup) if code_lookup is not None else None,
         names=unregistered_names(database),
         lookup_problem=_lookup_problem(handler),
@@ -288,6 +306,15 @@ def lookup_food(handler: "Handler", form: Form) -> None:
             lookup_name=form.fields.get("name", ""),
             barcode=form.fields.get("barcode", ""),
         )
+        return
+    handler.redirect(FOODS)
+
+
+@post("/advice/foods/lookup/dismiss")
+def dismiss_food_lookup(handler: "Handler", form: Form) -> None:
+    """カロリー探しの結果を「使わない」として、フードの画面の履歴にしまう。"""
+    if not dismiss_lookup(handler.app.store.database, form.fields.get("lookup_id", "")):
+        handler.respond(404, "カロリー探しの結果が見つかりません")
         return
     handler.redirect(FOODS)
 

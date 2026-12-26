@@ -334,3 +334,4 @@ main table{display:block;overflow-x:auto;max-width:100%}main th{white-space:nowr
   .food-table tr{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;padding:12px 0;border-bottom:1px solid var(--border)}
   .food-table td{padding:0;border-bottom:0}.food-table td:nth-child(1),.food-table td:nth-child(4){grid-column:1/-1}
 }
+.lookup-history{margin-top:16px;padding:12px 0 0;box-shadow:none}.lookup-history ul{list-style:none;padding:0;margin:12px 0 0}.lookup-history li{padding:10px 0;border-top:1px solid var(--border);overflow-wrap:anywhere}

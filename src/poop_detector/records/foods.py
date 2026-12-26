@@ -3,7 +3,7 @@
 import re
 import sqlite3
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -18,6 +18,8 @@ KCAL_ERROR = "カロリーは30〜700 kcal/100gの範囲で、0.1単位で入力
 URL_ERROR = "出典はhttpsのURLで入力してください"
 MAX_URL_LENGTH = 500
 MAX_NAME_LENGTH = 80
+# 失敗したり見つからなかったりした結果を、フードの画面の一覧に残しておく時間（その後は履歴にしまう）。
+KEEP_UNFOUND = timedelta(days=1)
 
 
 @dataclass(frozen=True)
@@ -45,6 +47,19 @@ class Lookup:
     note: str
     failure: str | None
     barcode: str = ""
+    finished_at: str | None = None
+    # 家族が「使わない」とした結果（フードの画面では履歴にしまう）。
+    dismissed: bool = False
+
+    @property
+    def draft_name(self) -> str:
+        """登録名の下書き。バーコードで探したときは、見つかった商品名を使う。"""
+        return self.name or self.product_name[:MAX_NAME_LENGTH]
+
+    @property
+    def has_draft(self) -> bool:
+        """登録の下書きを出せる結果か（商品かカロリーが分かった）。"""
+        return self.status == "done" and (self.kcal_dk is not None or bool(self.product_name))
 
 
 def parse_kcal(value: str) -> int:
@@ -228,9 +243,52 @@ def recent_lookups(database: Database, limit: int = 10) -> list[Lookup]:
             row["note"] or "",
             row["failure"],
             row["barcode"],
+            row["finished_at"],
+            row["dismissed_at"] is not None,
         )
         for row in rows
     ]
+
+
+def registered_keys(database: Database) -> tuple[set[str], set[str]]:
+    """台帳のフード（止めたものも含む）に結び付いたバーコードと、フードの名前。"""
+    with database.connect() as db:
+        codes = {str(row["code"]) for row in db.execute("SELECT code FROM food_barcodes")}
+        names = {str(row["name"]) for row in db.execute("SELECT name FROM foods")}
+    return codes, names
+
+
+def needs_attention(lookup: Lookup, codes: set[str], names: set[str], now: datetime) -> bool:
+    """フードの画面の一覧に出し続ける結果か。False なら「これまでに探した結果」にしまう。
+
+    探している最中と、登録していない下書きは出し続ける。登録したもの（バーコードが台帳に
+    結び付いたか、名前が台帳にある）と「使わない」としたものはしまう。失敗や見つからなかった
+    結果は、結果が分かるよう KEEP_UNFOUND の間だけ出す。
+    """
+    if lookup.status in ("queued", "running"):
+        return True
+    if lookup.dismissed or (lookup.barcode and lookup.barcode in codes):
+        return False
+    if lookup.name in names or lookup.draft_name in names:
+        return False
+    if lookup.has_draft:
+        return True
+    if lookup.finished_at is None:
+        return True
+    return now - datetime.fromisoformat(lookup.finished_at) < KEEP_UNFOUND
+
+
+def dismiss_lookup(database: Database, lookup_id: str, now: datetime | None = None) -> bool:
+    """終わった依頼を「使わない」とする。探している最中や見つからない依頼なら False。"""
+    stamp = (now or local_now()).astimezone(UTC).isoformat()
+    with database.connect() as db:
+        changed = db.execute(
+            # 2回押しても、最初に押した時刻を残す。
+            """UPDATE food_lookups SET dismissed_at=coalesce(dismissed_at, ?)
+            WHERE id=? AND status IN ('done', 'failed')""",
+            (stamp, lookup_id),
+        ).rowcount
+    return changed > 0
 
 
 def unregistered_names(database: Database) -> list[str]:
