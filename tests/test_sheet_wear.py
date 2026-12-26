@@ -220,6 +220,44 @@ def test_status_counts_confirmed_records_without_candidates(tmp_path):
     assert sheet.status().events == 2
 
 
+def confirm(tmp_path, *records):
+    """(種類, 秒) の確定記録を足し、シートの使用の回数を返す。"""
+    sheet = log(tmp_path)
+    sheet.record("scene", 0.01, "settled")
+    base = datetime.now(UTC)
+    for kind, seconds in records:
+        at = (base + timedelta(seconds=seconds)).isoformat()
+        Store(tmp_path).add_excretion(kind, at, location="tray")
+    return sheet.status().events
+
+
+@pytest.mark.parametrize(
+    ("records", "events"),
+    [
+        # 動画と差分検知から別々に確定した、同じ排泄。
+        ([("urine", 1), ("urine", 3)], 1),
+        ([("urine", 3), ("urine", 1)], 1),
+        ([("urine", 1), ("urine", 31)], 1),
+        ([("urine", 1), ("urine", 32)], 2),
+        # 種類が違えば別の排泄。「両方」と「種類不明」は、どちらとも重なりうる。
+        ([("urine", 1), ("feces", 3)], 2),
+        ([("urine", 1), ("both", 3), ("feces", 5)], 1),
+        ([("unspecified", 1), ("feces", 3)], 1),
+        # 30秒は最初の記録から測り、続けてつながない。
+        ([("urine", 1), ("urine", 21), ("urine", 41)], 2),
+    ],
+)
+def test_status_counts_records_of_the_same_excretion_once(tmp_path, records, events):
+    assert confirm(tmp_path, *records) == events
+
+
+def test_unlabeled_candidates_near_a_record_still_count(tmp_path):
+    # 種類の分からない候補は、確定した記録と同じ排泄か決められない。
+    assert confirm(tmp_path, ("urine", 1)) == 1
+    candidate(tmp_path)
+    assert log(tmp_path).status().events == 2
+
+
 def test_status_skips_records_outside_the_tray(tmp_path):
     sheet = log(tmp_path)
     sheet.record("scene", 0.01, "settled")
@@ -464,7 +502,9 @@ def test_home_shows_sheet_wear_after_monitoring(gui):
     _, _, body = exchange(server, "GET", "/", headers=cookie, auth=False)
     html = body.decode()
     assert "シートの使用" in html
-    assert "うんち・おしっこが計6回（未確認の候補を含む）" in html
+    assert (
+        "うんち・おしっこが計6回（未確認の差分検知を含む。ほかの動画は確定すると数えます）" in html
+    )
     assert "汚れは12%" in html
     assert "そろそろ交換どきです" in html
 

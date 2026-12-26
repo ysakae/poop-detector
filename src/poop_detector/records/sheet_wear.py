@@ -16,11 +16,16 @@ WearKind: TypeAlias = Literal["event", "settled"]
 # 数秒〜数分で戻った）。汚れは自然には消えないので、続かない増加は汚れとみなさない。
 STEADY_WINDOW = timedelta(minutes=30)
 
+# 同じ種類の確定記録の開始がこの時間以内なら、同じ排泄を別々に確定したもの（動画と差分検知など）
+# とみなして1回と数える。運用の記録では、重複は23秒以内、別の排泄らしい組は41秒以上だった。
+SAME_EXCRETION_WINDOW = timedelta(seconds=30)
+
 # シートを汚した回数に数える記録の SQL。確定記録（場所が未入力のものを含む）と、まだ判定して
 # いない（保留を含む）差分検知の候補を数え、トレーの外の確定記録と誤検知の候補は数えない。
 # 開始の式は Store.RECORD_START と同じにする（tests/test_sheet_wear.py で確かめる）。
 # julianday はミリ秒より細かい差を丸めるので、SQL では広めに絞り、境目は Python で比べる。
-_COUNTED_SQL: Final = """SELECT actual_start, timestamp FROM events
+_COUNTED_SQL: Final = """SELECT actual_start, timestamp, feedback, excretion_type
+    FROM events LEFT JOIN excretion_labels ON event_id = id
     WHERE ((feedback=1 AND COALESCE(location,'') NOT IN ('outside','outside_pen'))
         OR (kind='SUSPECTED' AND feedback IS NULL))
     AND (julianday(COALESCE(NULLIF(actual_start,''),timestamp)) >= julianday(?)
@@ -31,7 +36,7 @@ _COUNTED_SQL: Final = """SELECT actual_start, timestamp FROM events
 class SheetWear:
     """前回の交換からの排泄の回数と、いまの汚れの割合（監視範囲に占める差分画素の割合）。
 
-    events はトレー内の確定記録と、まだ判定していない差分検知の候補の合計。
+    events はトレー内の確定記録（同じ排泄の重複は1回）と、まだ判定していない差分検知の候補の合計。
     ratio は汚れの面積の目安で、確率でも尿の量でもない。直近の STEADY_WINDOW の間に
     効いていた測定値のうち、いちばん低い値を使う（steady_ratio）。
     """
@@ -142,14 +147,41 @@ def steady_ratio(measurements: list[tuple[datetime, float]]) -> float:
 
 
 def _count_records(db: sqlite3.Connection, start: datetime) -> int:
-    """start より後に始まった、シートを汚した記録の数。
+    """start より後に始まった、シートを汚した排泄の数。同じ排泄の確定記録は1回と数える。
 
     開始は実際の開始、なければ検知の時刻。SQLite が読めない時差表記の行も Python で比べる。
     """
     rows = db.execute(_COUNTED_SQL, (start.isoformat(),)).fetchall()
-    return sum(
-        datetime.fromisoformat(row["actual_start"] or row["timestamp"]) > start for row in rows
-    )
+    candidates = 0
+    confirmed: list[tuple[datetime, str | None]] = []
+    for row in rows:
+        at = datetime.fromisoformat(row["actual_start"] or row["timestamp"])
+        if at <= start:
+            continue
+        if row["feedback"] == 1:
+            confirmed.append((at, row["excretion_type"]))
+        else:
+            # 種類の分からない候補は、どの排泄と同じか決められないので、そのまま数える。
+            candidates += 1
+    return candidates + _count_excretions(confirmed)
+
+
+def _count_excretions(records: list[tuple[datetime, str | None]]) -> int:
+    """確定記録の（開始, 種類）から、同じ排泄の重複を除いた回数を求める。
+
+    時間は、まとまりの最初の記録から測る。続けてつなぐと、別の排泄までまとめてしまうため。
+    """
+    groups: list[tuple[datetime, set[str]]] = []
+    for at, kind in sorted(records, key=lambda record: record[0]):
+        # 「両方」と「種類不明」は、うんち・おしっこのどちらの記録とも重なりうる。
+        kinds = {kind} if kind in ("feces", "urine") else {"feces", "urine"}
+        for first, known in groups:
+            if at - first <= SAME_EXCRETION_WINDOW and known & kinds:
+                known.update(kinds)
+                break
+        else:
+            groups.append((at, kinds))
+    return len(groups)
 
 
 def _insert(
