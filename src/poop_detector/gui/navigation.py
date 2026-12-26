@@ -7,6 +7,8 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from .judge_status import JudgeNotice, JudgeStatus, notice_for
+
 # 全員が使う場所。(URL, 名前, アイコン)。URL の下の画面（/clips?id=… など）も同じ場所として扱う。
 MEMBER_SECTIONS: tuple[tuple[str, str, str], ...] = (
     ("/", "ホーム", "home"),
@@ -74,7 +76,7 @@ class Viewer:
     """画面を見ている人。asgi.dispatch がログインした要求ごとに作る。
 
     monitor（監視の状態）と pending（確認待ちの件数）は、画面を描くときだけ呼ぶ関数
-    （画像などの要求では読まない）。
+    （画像などの要求では読まない）。judge は直近に確かめた判定器の不調。
     """
 
     name: str
@@ -82,6 +84,7 @@ class Viewer:
     path: str
     monitor: Callable[[], str]
     pending: Callable[[], int]
+    judge: Callable[[], JudgeStatus | None] = lambda: None
 
 
 @dataclass(frozen=True)
@@ -116,6 +119,8 @@ class Frame:
     tabs: tuple[MenuItem, ...]
     more: tuple[MenuItem, ...]
     more_current: bool
+    # 判定器が使えないときの帯。問題がなければ None。
+    judge_notice: JudgeNotice | None = None
 
 
 def _within(path: str, section: str) -> bool:
@@ -216,4 +221,5 @@ def frame_for(viewer: Viewer | None) -> Frame | None:
         tabs=tuple(item for item in menu if item.href in TAB_SECTIONS),
         more=more,
         more_current=any(item.current for item in more),
+        judge_notice=notice_for(viewer.judge(), admin=viewer.admin),
     )
