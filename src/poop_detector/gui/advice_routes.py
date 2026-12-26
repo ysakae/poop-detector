@@ -106,6 +106,7 @@ def _lookup(lookup: Lookup) -> dict[str, object]:
     if done and lookup.kcal_dk is None:
         status = "カロリーは見つかりませんでした" if lookup.product_name else "見つかりませんでした"
     return {
+        "id": lookup.id,
         "title": lookup.name or f"バーコード {lookup.barcode}",
         # バーコードで探したときは、見つかった商品名を登録名の下書きにする。
         "name": lookup.name or lookup.product_name[:MAX_NAME_LENGTH],
@@ -147,11 +148,36 @@ def _lookup_problem(handler: "Handler") -> str | None:
     作業スレッドと同じく、主の判定器と予備の判定器から、ウェブ検索に対応するものを選ぶ
     （テストで差し替えられるよう、モジュールから引く）。
     """
-    choice = advice_worker.configured_lookup_judge(handler.app.config_path)
+    readiness = handler.app.judge_readiness
+    choice = advice_worker.configured_lookup_judge(handler.app.config_path, readiness.problem)
     if choice is None:
         return NO_WEB_JUDGE
     _, provider, model = choice
-    return handler.app.judge_readiness.problem(provider, model or "")
+    return readiness.problem(provider, model or "")
+
+
+def _code_lookup(lookups: list[Lookup], code: str) -> Lookup | None:
+    """このバーコードで頼んだ、いちばん新しいカロリー探し（失敗したものは除く）。"""
+    return next(
+        (item for item in lookups if item.barcode == code and item.status != "failed"), None
+    )
+
+
+def _start_lookup(handler: "Handler", code: str) -> bool:
+    """未登録のバーコードのカロリー探しを頼む。頼んだか、すでに頼んであれば True。
+
+    見つかった後は頼み直さない（結果は画面に残っている）。探せないときは頼まない。
+    """
+    database = handler.app.store.database
+    if food_of(database, code) is not None:
+        return False
+    found = _code_lookup(recent_lookups(database), code)
+    if found is not None:
+        return found.status != "done"
+    if _lookup_problem(handler) is not None:
+        return False
+    request_lookup(database, "", _user_id(handler), barcode=code)
+    return True
 
 
 def _render(
@@ -171,6 +197,8 @@ def _render(
         code = ""
         error = error or str(problem)
     owner = food_of(database, code) if code else None
+    lookups = recent_lookups(database)
+    code_lookup = _code_lookup(lookups, code) if code and owner is None else None
     page = render_template(
         "advice_foods.html",
         title=handler.app.title,
@@ -179,7 +207,8 @@ def _render(
         barcode=barcode,
         code=code,
         owner=next((_food(food) for food in foods if food.id == owner), None),
-        lookups=[_lookup(lookup) for lookup in recent_lookups(database)],
+        lookups=[_lookup(lookup) for lookup in lookups],
+        code_lookup=_lookup(code_lookup) if code_lookup is not None else None,
         names=unregistered_names(database),
         lookup_problem=_lookup_problem(handler),
         values=fields or {},
@@ -201,14 +230,17 @@ def foods_page(handler: "Handler", query: Query) -> None:
 @post("/advice/foods/barcode/read")
 def read_barcode_photo(handler: "Handler", form: Form) -> None:
     """写真のバーコードの番号を JSON で返す（static/barcode.js が使う）。写真は保存しない。"""
+    data: dict[str, object]
     try:
         code = read_barcode(base64.b64decode(form.fields.get("image", ""), validate=True))
     except ValueError as error:  # base64 の誤りと InvalidInputError
         message = str(error) if isinstance(error, InvalidInputError) else PHOTO_ERROR
         status, data = 400, {"error": message}
     else:
-        status, data = 200, {"code": code or ""}
-        if code is None:
+        if code is not None:
+            # 写真で読んだ未登録の番号は、押さなくても AI に探させる。
+            status, data = 200, {"code": code, "lookup": _start_lookup(handler, code)}
+        else:
             status = 422
             data = {
                 "error": "バーコードを読み取れませんでした。"
