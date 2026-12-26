@@ -78,8 +78,24 @@
 </form>
 {% endif %}
 {% endif %}
+{% if lookup.status in ("done", "failed") %}
+<form method="post" action="/advice/foods/lookup/dismiss" class="toolbar">{{ csrf_field(token) }}<input type="hidden" name="lookup_id" value="{{ lookup.id }}"><button class="secondary">{% if lookup.draft %}使わない{% else %}片付ける{% endif %}</button></form>
+{% endif %}
 </div>
 {% endfor %}
+{% if history %}
+<details class="lookup-history" id="lookup-history">
+<summary>これまでに探した結果（{{ history|length }}件）</summary>
+<ul>
+{% for lookup in history %}
+<li id="lookup-{{ lookup.id }}"><strong>{{ lookup.title }}</strong> {{ lookup.status_text }}{% if lookup.failure %}：{{ lookup.failure }}{% endif %}{% if lookup.dismissed %}（使わないことにしました）{% endif %}
+{% if lookup.product_name or lookup.kcal %}<br><span class="note">{{ lookup.product_name }}{% if lookup.maker %}（{{ lookup.maker }}）{% endif %}{% if lookup.kcal %}　{{ lookup.kcal }} kcal/100g{% endif %}</span>{% endif %}
+{% if lookup.source_url %}<br><span class="note">出典：<a href="{{ lookup.source_url }}" rel="noopener noreferrer" target="_blank">{{ lookup.source_url }}</a></span>{% endif %}
+</li>
+{% endfor %}
+</ul>
+</details>
+{% endif %}
 </section>
 <section class="settings-section" id="manual-food">
 <h3>手で入力する</h3>

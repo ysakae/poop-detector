@@ -1093,3 +1093,21 @@ def test_v50_meals_and_profile_survive_adding_food_mix(tmp_path):
                 "SELECT birth, food_id, switch_food_id, switch_start, switch_days FROM pet_profile"
             ).fetchone()
         ) == ("2026-06-15", "f", None, None, None)
+
+
+def test_v52_food_lookups_survive_adding_dismissal(tmp_path):
+    path = tmp_path / "dismiss.sqlite3"
+    with sqlite3.connect(path) as db:
+        for migration in MIGRATIONS[:52]:
+            migration(db)
+        db.execute("PRAGMA user_version = 52")
+        db.execute(
+            "INSERT INTO food_lookups (id, name, status, kcal_dk, requested_at, barcode) "
+            "VALUES ('l', 'ふつう', 'done', 3850, '2026-12-20T00:00:00+00:00', '4901234567894')"
+        )
+    with Database(path).connect() as db:
+        assert schema_version(db) == LATEST_VERSION
+        row = db.execute(
+            "SELECT id, name, status, kcal_dk, barcode, dismissed_at FROM food_lookups"
+        ).fetchone()
+        assert tuple(row) == ("l", "ふつう", "done", 3850, "4901234567894", None)

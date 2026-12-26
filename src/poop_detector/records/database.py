@@ -1000,6 +1000,11 @@ def migrate_to_v52(db: sqlite3.Connection) -> None:
     )
 
 
+def migrate_to_v53(db: sqlite3.Connection) -> None:
+    """カロリー探しの結果を「使わない」とした時刻の列を足す（フードの画面で履歴にしまう）。"""
+    db.execute("ALTER TABLE food_lookups ADD COLUMN dismissed_at TEXT")
+
+
 # MIGRATIONS[i] は版 i から版 i+1 への移行。末尾に足していく。
 MIGRATIONS: Sequence[Callable[[sqlite3.Connection], None]] = (
     migrate_to_v1,
@@ -1054,6 +1059,7 @@ MIGRATIONS: Sequence[Callable[[sqlite3.Connection], None]] = (
     migrate_to_v50,
     migrate_to_v51,
     migrate_to_v52,
+    migrate_to_v53,
 )
 LATEST_VERSION = len(MIGRATIONS)
 
