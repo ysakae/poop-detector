@@ -135,6 +135,18 @@ class ToiletNotifier:
         )
         return self._display(message, path="/")
 
+    def send_tray_lost(self) -> bool:
+        """トレーを見失い続けていることを知らせる（実験的）。
+
+        人のシート交換と犬のイタズラを映像では見分けられないので、両方を案内する。
+        """
+        message = (
+            f"{self.owner}トイレのトレーを見失っています。"
+            "シートを交換したときは「シート交換」を記録してください。"
+            "交換していなければ、荒らされていないか確認してください。"
+        )
+        return self._display(message, path="/care#sheet")
+
     def send_floor_object(self, object_id: str, detected_at: str) -> bool:
         """床に新しく現れて動かない物の候補を知らせる（実験的）。"""
         time = _notice_time(detected_at)

@@ -1,6 +1,7 @@
 """犬が離れた後もトイレシートが荒れたままなら知らせる監視の拡張（実験的）。"""
 
 import logging
+from collections.abc import Callable
 from typing import Protocol
 
 from ..config import Config
@@ -19,9 +20,11 @@ RETRY_SECONDS = 60.0
 
 
 class MischiefNotifier(Protocol):
-    """シートのイタズラを知らせる通知先。"""
+    """シートのイタズラと、トレーを見失ったことを知らせる通知先。"""
 
     def send_sheet_mischief(self) -> bool: ...
+
+    def send_tray_lost(self) -> bool: ...
 
 
 class DogStateSource(Protocol):
@@ -56,9 +59,11 @@ class SheetMischiefExtension(MonitorExtension):
             return
         if self.lost_since is None:
             self.lost_since = tick
-        if tick - self.lost_since >= self.config.sheet_mischief_seconds and self._notify(tick):
+        if tick - self.lost_since >= self.config.sheet_mischief_seconds and self._notify(
+            tick, self.notifier.send_tray_lost
+        ):
             logger.info(
-                "トレーを見失ったまま%.0f秒たったので、シートのイタズラとして知らせました",
+                "トレーを見失ったまま%.0f秒たったので、シートの交換の記録と確認を促しました",
                 tick - self.lost_since,
             )
 
@@ -95,7 +100,7 @@ class SheetMischiefExtension(MonitorExtension):
             and self.last_on_roi is not None
             and self.since - self.last_on_roi <= START_WINDOW
             and tick - self.since >= self.config.sheet_mischief_seconds
-            and self._notify(tick)
+            and self._notify(tick, self.notifier.send_sheet_mischief)
         ):
             logger.info(
                 "シートのイタズラを知らせました（%.0f秒続いた、変化の割合 %.2f）",
@@ -103,12 +108,12 @@ class SheetMischiefExtension(MonitorExtension):
                 observation.score,
             )
 
-    def _notify(self, tick: float) -> bool:
+    def _notify(self, tick: float, send: Callable[[], bool]) -> bool:
         """未通知で再送の間隔を満たせば送る。送れたら True を返す。"""
         if self.notified or (
             self.attempted_at is not None and tick - self.attempted_at < RETRY_SECONDS
         ):
             return False
         self.attempted_at = tick
-        self.notified = self.notifier.send_sheet_mischief()
+        self.notified = send()
         return self.notified

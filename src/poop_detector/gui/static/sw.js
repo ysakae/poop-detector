@@ -12,7 +12,7 @@ self.addEventListener("push", event => {
   }
   // 自分のサイトの中の画面だけを開く（本文の url は相対パス）。
   const url = new URL(message.url, self.location.origin);
-  const target = url.origin === self.location.origin ? url.pathname + url.search : "/";
+  const target = url.origin === self.location.origin ? url.pathname + url.search + url.hash : "/";
   event.waitUntil(self.registration.showNotification(message.title, {
     body: message.body,
     icon: "/assets/icon-192.png",
