@@ -329,6 +329,7 @@ def as_viewer(route: Callable[[Exchange, Any], None], exchange: Exchange, argume
                 )
             ),
             pending=lambda: len(review_items(exchange.app.store, exchange.app.clips)),
+            judge=lambda: exchange.app.judge_status.status,
         )
         if user is not None
         else None
