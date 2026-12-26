@@ -182,6 +182,9 @@ def test_notification_target_survives_a_browser_that_opens_the_start_page(gui):
     assert headers["Content-Type"].startswith("text/javascript")
     script = body.decode()
     assert '"notification-target"' in script
+    # 画面の中の場所（/care#sheet など）も落とさずに渡す。
+    assert "url.pathname + url.search + url.hash" in worker
+    assert "location.pathname + location.search + location.hash" in script
     # 自分のサイトの中の画面だけを開く。
     assert 'startsWith("//")' in script
     assert "visibilitychange" in script

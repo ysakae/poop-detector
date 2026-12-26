@@ -32,6 +32,17 @@ def test_mischief_message_asks_to_check_the_sheet():
     assert path == "/"
 
 
+def test_tray_lost_message_guides_to_record_the_sheet_change():
+    notifier = Messages()
+    assert notifier.send_tray_lost()
+    message, path = notifier.messages[0]
+    assert message == (
+        "ポチのトイレのトレーを見失っています。シートを交換したときは「シート交換」を記録して"
+        "ください。交換していなければ、荒らされていないか確認してください。"
+    )
+    assert path == "/care#sheet"
+
+
 IMAGE = np.zeros((4, 4, 3), np.uint8)
 CONFIG = Config(sheet_mischief=True, sheet_mischief_seconds=60)
 
@@ -41,10 +52,18 @@ class Recorder:
 
     def __init__(self, accept=True):
         self.accept = accept
-        self.calls = 0
+        self.sent = []
+
+    @property
+    def calls(self):
+        return len(self.sent)
 
     def send_sheet_mischief(self):
-        self.calls += 1
+        self.sent.append("mischief")
+        return self.accept
+
+    def send_tray_lost(self):
+        self.sent.append("tray_lost")
         return self.accept
 
 
@@ -74,7 +93,7 @@ def test_mess_left_after_dog_exit_is_notified_once():
     feed(ext, dog, 10, 70)
     assert notifier.calls == 0
     feed(ext, dog, 70, 71)
-    assert notifier.calls == 1
+    assert notifier.sent == ["mischief"]
     feed(ext, dog, 71, 200)
     assert notifier.calls == 1
 
@@ -208,7 +227,7 @@ def test_tray_lost_for_seconds_is_notified():
     lose(ext, 10, 70)
     assert notifier.calls == 0
     lose(ext, 70, 71)
-    assert notifier.calls == 1
+    assert notifier.sent == ["tray_lost"]
     lose(ext, 71, 300)
     assert notifier.calls == 1
 

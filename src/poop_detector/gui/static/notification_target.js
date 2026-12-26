@@ -15,7 +15,7 @@ const local = (url) => typeof url === "string" && url.startsWith("/") && !url.st
 
 const go = (url) => {
     if (!local(url)) return;
-    if (url !== location.pathname + location.search) location.assign(url);
+    if (url !== location.pathname + location.search + location.hash) location.assign(url);
 };
 
 const openTarget = async () => {
