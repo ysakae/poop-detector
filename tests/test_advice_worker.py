@@ -270,6 +270,21 @@ def test_configured_lookup_judge_falls_back_to_a_web_capable_judge(tmp_path):
     assert real_lookup_judge(config) is None
 
 
+def test_configured_lookup_judge_skips_judges_that_cannot_be_used(tmp_path):
+    """主の判定器がログアウトしていても、使える予備の判定器でカロリーを探す。"""
+    config = tmp_path / "config.yaml"
+    config.write_text("review:\n  provider: claude\n  model: c-1\n  fallback: codex\n")
+    problems = {"claude": "ログインしてください"}
+
+    def problem(provider, model):
+        return problems.get(provider)
+
+    assert real_lookup_judge(config, problem)[1:] == ("codex", None)
+    # どれも使えなければ、最初の判定器を返す（画面には、その判定器の理由を出す）。
+    problems["codex"] = "codex login"
+    assert real_lookup_judge(config, problem)[1:] == ("claude", "c-1")
+
+
 def test_clean_workdir_removes_only_old_leftovers(tmp_path):
     import os
 

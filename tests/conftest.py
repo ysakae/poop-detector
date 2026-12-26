@@ -39,7 +39,7 @@ def fake_advice_judge(monkeypatch):
     )
     monkeypatch.setattr(
         "poop_detector.gui.advice_worker.configured_lookup_judge",
-        lambda config_path: (FakeAdvisor(), "codex", None),
+        lambda config_path, problem=None: (FakeAdvisor(), "codex", None),
     )
 
 
