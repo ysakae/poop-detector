@@ -19,7 +19,13 @@
 <form method="post" action="/advice/foods/barcode/unlink" class="toolbar">{{ csrf_field(token) }}<input type="hidden" name="barcode" value="{{ code }}"><button class="secondary">このバーコードを外す</button></form>
 {% elif code %}
 <p class="message" role="status">バーコード {{ code }} はまだ登録されていません。登録のしかたを選んでください。</p>
-{% if not lookup_problem %}
+{% if code_lookup and not code_lookup.done %}
+<p class="note" data-lookup-pending>AI が商品とカロリーを探しています（{{ code_lookup.status_text }}）。数分かかることがあります。見つかると、この画面に下書きが出ます。</p>
+<p class="toolbar"><a href="#lookup-{{ code_lookup.id }}">探している様子を見る</a><a href="#manual-food">手で入力する</a></p>
+{% elif code_lookup %}
+<p class="note">探した結果は下の「カロリーを探す」にあります。</p>
+<p class="toolbar"><a href="#lookup-{{ code_lookup.id }}">結果を見る</a><a href="#manual-food">手で入力する</a></p>
+{% elif not lookup_problem %}
 <form method="post" action="/advice/foods/lookup" class="settings-form">{{ csrf_field(token) }}<input type="hidden" name="barcode" value="{{ code }}">
 <p class="note">初めてのフードなら、AI がウェブで商品名とカロリーを探し、下書きを作ります。</p>
 <p class="toolbar"><button>商品を探す</button><a href="#manual-food">手で入力する</a></p>
@@ -56,7 +62,7 @@
 </form>
 {% endif %}
 {% for lookup in lookups %}
-<div class="settings-field">
+<div class="settings-field" id="lookup-{{ lookup.id }}">
 <p><strong>{{ lookup.title }}</strong> {{ lookup.status_text }}{% if lookup.failure %}：{{ lookup.failure }}{% endif %}</p>
 {% if lookup.done %}
 {% if lookup.product_name or lookup.kcal %}<p class="note">{{ lookup.product_name }}{% if lookup.maker %}（{{ lookup.maker }}）{% endif %}{% if lookup.kcal %}　{{ lookup.kcal }} kcal/100g{% endif %}</p>{% endif %}
