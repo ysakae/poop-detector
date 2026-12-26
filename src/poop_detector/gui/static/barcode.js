@@ -1,6 +1,7 @@
 "use strict";
 
 // 撮った写真を縮めてサーバーに送り、読み取ったバーコードの番号で画面を開き直す。
+// 未登録の番号なら、サーバーが AI のカロリー探しを頼んでから番号を返す。
 // 動かないときは、番号を入力して調べられる。
 (() => {
     const MAX_SIDE = 2000; // サーバーの上限（gui/barcode_image.py の MAX_SIDE）より小さくする
@@ -68,4 +69,14 @@
         status.textContent = "";
     });
     panel.hidden = false;
+})();
+
+// AI がこのバーコードを探している間は、見つかったら下書きが出るよう、ときどき開き直す。
+// 裏にある間は開き直さない。
+(() => {
+    const RELOAD_MS = 10000;
+    if (!document.querySelector("[data-lookup-pending]")) return;
+    setInterval(() => {
+        if (document.visibilityState === "visible") location.reload();
+    }, RELOAD_MS);
 })();

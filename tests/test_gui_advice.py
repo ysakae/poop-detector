@@ -81,7 +81,8 @@ def test_food_lookup_hidden_when_judge_unavailable(gui, monkeypatch):
 
 def test_food_lookup_hidden_when_no_judge_can_search(gui, monkeypatch):
     monkeypatch.setattr(
-        "poop_detector.gui.advice_worker.configured_lookup_judge", lambda config_path: None
+        "poop_detector.gui.advice_worker.configured_lookup_judge",
+        lambda config_path, problem=None: None,
     )
     server, _, _ = gui
     html = request(server, "GET", PAGE)[1].decode()
@@ -95,7 +96,7 @@ def test_food_lookup_shown_with_a_web_capable_fallback(gui, judge_ready, monkeyp
 
     monkeypatch.setattr(
         "poop_detector.gui.advice_worker.configured_lookup_judge",
-        lambda config_path: (CodexCliJudge(), "codex", None),
+        lambda config_path, problem=None: (CodexCliJudge(), "codex", None),
     )
     server, _, _ = gui
     html = request(server, "GET", PAGE)[1].decode()

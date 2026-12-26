@@ -4,7 +4,7 @@ import logging
 import shutil
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -33,24 +33,33 @@ def configured_judge(config_path: Path | None) -> JudgeChoice:
     return judge, config.review_provider, config.review_model or None
 
 
-def configured_lookup_judge(config_path: Path | None) -> JudgeChoice | None:
+def configured_lookup_judge(
+    config_path: Path | None, problem: Callable[[str, str], str | None] | None = None
+) -> JudgeChoice | None:
     """カロリー探しに使う判定器。主の判定器、review.fallback の順に、ウェブ検索に対応するものを選ぶ。
 
+    problem を渡すと、使えない理由がある判定器（ログアウトなど）を飛ばして、使える次の判定器を
+    選ぶ。どれも使えなければ、ウェブ検索に対応する最初の判定器を返す（画面にその理由を出す）。
     予備の判定器には主のモデル名を渡さない（別の CLI のモデル名なので、review.fallback で
     選んだモデルか、それぞれの既定を使う）。
-    どれも対応しなければ None。
+    どれもウェブ検索に対応しなければ None。
     """
     config = _config(config_path)
     candidates = [(config.review_provider, config.review_model)]
     candidates += list(config.fallback_judges)
+    first: JudgeChoice | None = None
     for provider, model in candidates:
         try:
             judge = build_judge(provider, model)
         except ValueError:
             continue
-        if supports_lookup(judge):
-            return judge, provider, model or None
-    return None
+        if not supports_lookup(judge):
+            continue
+        choice = (judge, provider, model or None)
+        if problem is None or problem(provider, model or "") is None:
+            return choice
+        first = first or choice
+    return first
 
 
 def clean_workdir(workdir: Path, now: float) -> None:
@@ -91,7 +100,7 @@ def advice_worker(app: "GuiApp") -> Iterator[None]:
         lambda: configured_judge(app.config_path),
         lambda: _config(app.config_path).pet_name,
         workdir,
-        choose_lookup=lambda: configured_lookup_judge(app.config_path),
+        choose_lookup=lambda: configured_lookup_judge(app.config_path, app.judge_readiness.problem),
     )
     stop = threading.Event()
 

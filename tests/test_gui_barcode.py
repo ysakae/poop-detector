@@ -45,7 +45,45 @@ def open_code(server, code=CODE):
 
 def test_photo_is_read_and_answers_the_code(gui):
     server, _, _ = gui
-    assert read(server, jpeg(ean13_photo(CODE))) == (200, {"code": CODE})
+    status, data = read(server, jpeg(ean13_photo(CODE)))
+    assert (status, data["code"]) == (200, CODE)
+
+
+def test_unknown_photo_starts_the_lookup(gui, judge_ready):
+    """写真で未登録のバーコードを読んだら、押さなくてもカロリー探しを頼む。"""
+    server, store, _ = gui
+    assert read(server, jpeg(ean13_photo(CODE))) == (200, {"code": CODE, "lookup": True})
+    (lookup,) = recent_lookups(store.database)
+    assert (lookup.barcode, lookup.status) == (CODE, "queued")
+    html = open_code(server)[1]
+    assert "AI が商品とカロリーを探しています" in html
+    assert "data-lookup-pending" in html
+    assert (
+        'action="/advice/foods/lookup"'
+        not in html.split('id="manual-food"')[0].split("カロリーを探す</h3>")[0]
+    )
+    # 読み直しても、同じ番号の依頼を重ねない。見つかった後も頼み直さない。
+    assert read(server, jpeg(ean13_photo(CODE)))[1]["lookup"] is True
+    finish(store)
+    assert read(server, jpeg(ean13_photo(CODE)))[1] == {"code": CODE, "lookup": False}
+    assert len(recent_lookups(store.database)) == 1
+    html = open_code(server)[1]
+    assert "探した結果は下の「カロリーを探す」にあります" in html
+    assert "data-lookup-pending" not in html
+
+
+def test_known_photo_or_unusable_judge_does_not_start_the_lookup(gui, monkeypatch):
+    server, store, _ = gui
+    monkeypatch.setattr(
+        "poop_detector.gui.advice_worker.configured_lookup_judge",
+        lambda config_path, problem=None: None,
+    )
+    assert read(server, jpeg(ean13_photo(CODE))) == (200, {"code": CODE, "lookup": False})
+    food_id = save_food(store.database, name="ふつう", kcal_dk=3850, source_url="", user_id="u")
+    submit(server, "/advice/foods/barcode/link", {"barcode": CODE, "food_id": food_id}, page=PAGE)
+    # 登録済みの番号は、判定器を確かめる前に頼まないと決まる。
+    assert read(server, jpeg(ean13_photo(CODE))) == (200, {"code": CODE, "lookup": False})
+    assert recent_lookups(store.database) == []
 
 
 def test_photo_larger_than_other_forms_is_accepted(gui):
@@ -54,7 +92,7 @@ def test_photo_larger_than_other_forms_is_accepted(gui):
     noise = np.random.default_rng(1).integers(0, 40, photo.shape, np.uint8)
     image = jpeg(np.where(photo > 128, 255 - noise, noise).astype(np.uint8))
     assert len(image) > asgi.MAX_FORM_BYTES
-    assert read(server, image) == (200, {"code": CODE})
+    assert read(server, image)[1]["code"] == CODE
 
 
 def test_unreadable_photo_explains_what_to_do(gui):
