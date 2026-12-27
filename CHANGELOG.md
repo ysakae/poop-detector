@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-27
+
 ### 変更
 
 - フードの画面で、登録したカロリー探しの結果を一覧に残さず、閉じた「これまでに探した結果」にしまうようにした。登録しない下書きは「使わない」で、失敗や見つからなかった結果は「片付ける」でしまえる（1日経てば自動でしまう）。データベースの版を53に上げる（#443）
@@ -413,7 +415,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.19.0...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.20.0...HEAD
+[1.20.0]: https://github.com/ysakae/poop-detector/compare/v1.19.0...v1.20.0
 [1.19.0]: https://github.com/ysakae/poop-detector/compare/v1.18.0...v1.19.0
 [1.18.0]: https://github.com/ysakae/poop-detector/compare/v1.17.0...v1.18.0
 [1.17.0]: https://github.com/ysakae/poop-detector/compare/v1.16.0...v1.17.0
