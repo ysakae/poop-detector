@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [1.20.2] - 2026-12-29
+
+### 変更
+
+- 任意の依存 `audio-model` で、`ai-edge-litert` 2.5 を使えるようにした（#437）
+
+### セキュリティ
+
+- `uv.lock` の依存関係を更新した（`starlette`・`uvicorn`・`webauthn` など）。`pyyaml` 6.0.5（CVE-2026-142207）と `markdown-it-py` 4.4.0（細工した入力で処理が極端に遅くなる問題）の脆弱性の修正を含む（#437）
+
 ## [1.20.1] - 2026-12-28
 
 ### 変更
@@ -421,7 +431,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.20.1...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.20.2...HEAD
+[1.20.2]: https://github.com/ysakae/poop-detector/compare/v1.20.1...v1.20.2
 [1.20.1]: https://github.com/ysakae/poop-detector/compare/v1.20.0...v1.20.1
 [1.20.0]: https://github.com/ysakae/poop-detector/compare/v1.19.0...v1.20.0
 [1.19.0]: https://github.com/ysakae/poop-detector/compare/v1.18.0...v1.19.0
