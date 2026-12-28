@@ -142,7 +142,7 @@ class SecurityHeaders:
 
 
 # ログインしていなくても開ける場所（ログイン、パスキーの登録、その画面のスクリプトとスタイル）。
-# 肉球の模様と犬のイラストは、ログインの画面にも出すので公開する。
+# 肉球の模様とかごの犬のイラストは、ログインの画面にも出すので公開する。
 # PWA のマニフェスト・アイコン・Service Worker は、ブラウザーが Cookie なしで読むことがあるので公開する。
 PUBLIC_PATHS = frozenset(
     {
@@ -151,7 +151,7 @@ PUBLIC_PATHS = frozenset(
         "/assets/passkey.js",
         "/assets/style.css",
         "/assets/paw.svg",
-        "/assets/dog.svg",
+        "/assets/dog-basket.webp",
         "/manifest.webmanifest",
         "/sw.js",
         "/assets/icon-192.png",

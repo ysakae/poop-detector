@@ -118,7 +118,7 @@ button[aria-busy="true"]{cursor:progress}button[aria-busy="true"]::before{conten
 .chip{display:inline-flex;align-items:center;gap:6px;padding:2px 12px;border-radius:var(--radius-pill);font-size:13px;font-weight:600;white-space:nowrap}.chip::before{content:"";width:.55em;height:.55em;border-radius:50%;background:currentColor}
 .chip-ok{background:var(--chip-ok-bg);color:var(--chip-ok-text)}.chip-warn{background:var(--chip-warn-bg);color:var(--chip-warn-text)}.chip-off{background:var(--chip-off-bg);color:var(--chip-off-text)}
 .entry{display:flex;flex-direction:column;align-items:center;gap:6px;max-width:440px;margin:6vh auto 0;padding:32px 24px;text-align:center}.card.entry>h2{margin:6px 0 2px;font-size:22px;color:var(--text)}.entry p{margin:6px 0}.entry input{margin-inline:auto}.entry button{min-width:220px;min-height:48px}
-.empty-state{display:flex;flex-direction:column;align-items:center;gap:8px;padding:32px 20px;text-align:center}.empty-state img{width:96px;height:96px}.empty-state h3{margin:0;font-size:17px}.empty-state p{margin:0;color:var(--muted)}
+.empty-state{display:flex;flex-direction:column;align-items:center;gap:8px;padding:32px 20px;text-align:center}.empty-state img{width:128px;height:128px}.empty-state h3{margin:0;font-size:17px}.empty-state p{margin:0;color:var(--muted)}
 
 /* ライブ映像と記録 */
 .live-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px}

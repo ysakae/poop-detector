@@ -81,10 +81,10 @@ def test_unversioned_or_old_asset_is_revalidated(gui):
 
 def test_unchanged_asset_answers_not_modified(gui):
     server, _, _ = gui
-    tag = exchange(server, "GET", "/assets/dog.svg")[1]["ETag"]
+    tag = exchange(server, "GET", "/assets/dog-basket.webp")[1]["ETag"]
 
     status, headers, body = exchange(
-        server, "GET", "/assets/dog.svg", headers={"If-None-Match": tag}
+        server, "GET", "/assets/dog-basket.webp", headers={"If-None-Match": tag}
     )
 
     assert status == 304
