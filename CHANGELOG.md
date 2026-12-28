@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.20.1] - 2026-12-28
+
 ### 変更
 
 - ログインなどの画面と、確認待ちが0件のときなどに出す犬のイラストを、水彩風の巻き毛の子犬に描き直し、少し大きく表示するようにした。ログインなどの画面はかごから顔を出した子犬、0件の画面はお座りの子犬にする（#445）
@@ -419,7 +421,8 @@
 - GitHub Actions で静的解析、Python 3.11・3.12 のテスト、Docker イメージを確認
 - MIT License、コントリビューションの手引き、行動規範、セキュリティポリシー、データの扱いの説明、依存ライブラリのライセンスの一覧
 
-[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.20.0...HEAD
+[Unreleased]: https://github.com/ysakae/poop-detector/compare/v1.20.1...HEAD
+[1.20.1]: https://github.com/ysakae/poop-detector/compare/v1.20.0...v1.20.1
 [1.20.0]: https://github.com/ysakae/poop-detector/compare/v1.19.0...v1.20.0
 [1.19.0]: https://github.com/ysakae/poop-detector/compare/v1.18.0...v1.19.0
 [1.18.0]: https://github.com/ysakae/poop-detector/compare/v1.17.0...v1.18.0
