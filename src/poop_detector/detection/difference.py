@@ -135,7 +135,8 @@ class Detector:
             area = cv2.contourArea(contour)
             _, _, w, h = cv2.boundingRect(contour)
             # ROI外から入り込んだ体の一部は、面積が小さくても遮蔽として保留する。
-            coords = contour[:, 0, :]
+            # 輪郭の座標は整数だが、OpenCV の型スタブは小数も含めるので、dtype を絞らずに受ける。
+            coords: NDArray[Any] = contour[:, 0, :]
             if area >= self.min_area and np.any(boundary[coords[:, 1], coords[:, 0]]):
                 return Observation("occupied", ratio)
             if area >= self.min_area and min(w, h) / max(w, h) >= 0.1:
