@@ -327,7 +327,7 @@ def test_login_page_is_a_friendly_card(gui):
     host = {"Host": f"localhost:{server.server_address[1]}"}
     _, _, body = exchange(server, "GET", "/login", headers=host, auth=False)
     card = entry_card(body.decode())
-    assert f'<img src="{asset_url("dog.svg")}" alt="" width="96" height="96">' in card
+    assert f'<img src="{asset_url("dog-basket.webp")}" alt="" width="128" height="128">' in card
     assert 'data-passkey="login"' in card
     assert len(re.findall(r"<button", card)) == 1
 
@@ -340,7 +340,7 @@ def test_enrollment_error_page_is_a_card_with_a_way_back(gui):
     card = entry_card(body.decode())
     assert "登録用 URL を使えません" in card
     assert 'href="/login"' in card
-    assert "/assets/dog.svg" in card
+    assert "/assets/dog-basket.webp" in card
 
 
 def test_logout_page_explains_how_to_come_back(gui):

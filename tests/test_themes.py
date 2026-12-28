@@ -204,14 +204,21 @@ def test_v7_database_keeps_users_and_their_old_theme(tmp_path):
         assert db.execute("SELECT theme FROM users WHERE id = 'old'").fetchone()[0] == "dog"
 
 
-@pytest.mark.parametrize("name", ["paw.svg", "dog.svg"])
-def test_illustrations_are_served_from_this_server(gui, name):
-    """CSP の img-src 'self' のため、絵は data: URI でなく同梱の SVG を読む。"""
+@pytest.mark.parametrize(
+    ("name", "mime", "public"),
+    [
+        ("paw.svg", "image/svg+xml", True),
+        ("dog-basket.webp", "image/webp", True),
+        ("dog-sitting.webp", "image/webp", False),
+    ],
+)
+def test_illustrations_are_served_from_this_server(gui, name, mime, public):
+    """CSP の img-src 'self' のため、絵は data: URI でなく同梱のファイルを読む。"""
     server, _, _ = gui
     assert "data:image" not in STYLE
-    status, headers, body = exchange(server, "GET", f"/assets/{name}", auth=False)
+    status, headers, body = exchange(server, "GET", f"/assets/{name}", auth=not public)
     assert status == 200
-    assert headers["Content-Type"] == "image/svg+xml"
+    assert headers["Content-Type"] == mime
     assert b"<script" not in body
 
 
@@ -242,7 +249,7 @@ def test_components_escape_their_values():
     assert "&lt;b&gt;" in str(module.chip("<b>", "ok"))
     empty = str(module.empty_state("<b>", "説明"))
     assert "&lt;b&gt;" in empty
-    assert f'src="{asset_url("dog.svg")}"' in empty
+    assert f'src="{asset_url("dog-sitting.webp")}"' in empty
 
 
 def test_component_styles_exist():

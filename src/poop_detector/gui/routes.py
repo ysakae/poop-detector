@@ -624,12 +624,18 @@ def stylesheet(handler: "Handler", query: Query) -> None:
 
 
 @get("/assets/paw.svg")
-@get("/assets/dog.svg")
+def paw(handler: "Handler", query: Query) -> None:
+    """肉球の模様（CSP の img-src 'self' で読めるように同梱する）。"""
+    serve_asset(handler, "paw.svg", "image/svg+xml", first(query, "v"))
+
+
+@get("/assets/dog-basket.webp")
+@get("/assets/dog-sitting.webp")
 def illustration(handler: "Handler", query: Query) -> None:
-    """肉球の模様と犬のイラスト（CSP の img-src 'self' で読めるように同梱する）。"""
+    """犬のイラスト。かごはログインなどの入口、お座りは空の一覧に出す。"""
     # 許可したパスだけが登録されているので、ファイル名はこの中のどれか。
     name = urlsplit(handler.path).path.rsplit("/", 1)[1]
-    serve_asset(handler, name, "image/svg+xml", first(query, "v"))
+    serve_asset(handler, name, "image/webp", first(query, "v"))
 
 
 @get("/image")
